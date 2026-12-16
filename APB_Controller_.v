@@ -10,7 +10,7 @@
 //    20BES7080
 
 module APB_FSM_Controller( Hclk,Hresetn,valid,data_outstanding_num,addr_outstanding_num,Haddr1,Haddr2,Hwdata1,Hwdata2,Prdata,Hwrite,Haddr,Hwdata,Hwrite_1d, Hwrite_2d,
-			   Pwrite,Penable,Pselx,Paddr,Pwdata,Hreadyout);
+			   Pwrite,Penable,Pselx,Paddr,Pwdata,Hreadyout,fsm_idle);
 
 input Hclk,Hresetn,valid,Hwrite,Hwrite_1d,Hwrite_2d;
 input data_outstanding_num;
@@ -18,6 +18,7 @@ input [1:0] addr_outstanding_num;
 input [31:0] Hwdata,Haddr,Haddr1,Haddr2,Hwdata1,Hwdata2,Prdata;
 output reg Pwrite,Penable;
 output reg Hreadyout;
+output fsm_idle;
 output reg [2:0] Pselx;
 output reg [31:0] Paddr,Pwdata;
 
@@ -36,6 +37,8 @@ parameter ST_WENABLEP=3'b111;
 //////////////////////////////////////////////////// PRESENT STATE LOGIC
 
 reg [2:0] PRESENT_STATE,NEXT_STATE;
+
+assign fsm_idle = (PRESENT_STATE==ST_IDLE);
 
 always @(posedge Hclk)
  begin:PRESENT_STATE_LOGIC
