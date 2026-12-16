@@ -4,7 +4,7 @@ An AMBA AHB to APB bridge (Verilog) with a class-based SystemVerilog verificatio
 
 ## Testbench architecture
 
-![Testbench architecture](tb_architecture.svg)
+![Testbench architecture](docs/tb_architecture.svg)
 
 - **AHB agent:** the generator creates transactions, the driver puts them on the bus, and the monitor samples the bus and collects coverage.
 - **APB agent:** the driver models the APB slaves (returns read data), and the monitor captures APB transfers.
@@ -22,16 +22,31 @@ An AMBA AHB to APB bridge (Verilog) with a class-based SystemVerilog verificatio
 
 The error response follows the two-cycle AHB protocol (`HREADY = 0`, then `HREADY = 1`, with `HRESP = ERROR` in both). If the APB side is still busy, the bridge inserts wait states first.
 
-## Files
+## Repository structure
 
-| Group | Files |
-|---|---|
-| Design | `design.sv`, `Bridge_top_.v`, `AHB_Slave_Interface_.v`, `APB_Controller_.v` |
-| Top and interfaces | `testbench.sv`, `ahb_if.sv`, `apb_if.sv` |
-| AHB agent | `ahb_agent.sv`, `ahb_generator.sv`, `ahb_driver.sv`, `ahb_monitor.sv`, `ahb_trans_item.sv`, `ahb_agent_files.svh` |
-| APB agent | `apb_agent.sv`, `apb_driver.sv`, `apb_monitor.sv`, `apb_trans_item.sv`, `apb_agent_files.svh` |
-| Checking | `environment.sv`, `scoreboard.sv`, `ahb2apb_bridge_props.sv` |
-| Tests | `base_test.sv`, `test_files.svh`, `*_test.sv`, `burst_seq_w_busy_*.sv` |
+```text
+AHB2APB_Verification/
+├── rtl/                 # Bridge RTL and design.sv entry point
+├── tb/
+│   ├── interfaces/      # AHB and APB interfaces
+│   ├── agents/
+│   │   ├── ahb/         # AHB agent, generator, driver, monitor, item
+│   │   └── apb/         # APB agent, driver, monitor, item
+│   ├── env/             # Verification environment
+│   ├── scoreboard/      # Transaction checking and coverage
+│   ├── assertions/      # Bound protocol assertions
+│   └── top/             # testbench.sv entry point
+├── tests/               # Base test, test classes, and test include list
+├── sim/                 # VCS filelist and run script
+├── docs/                # Testbench architecture diagram
+├── .gitignore
+└── README.md
+```
+
+The original RTL and SystemVerilog testbench source contents are preserved.
+The filelist supplies include search paths so existing include directives
+continue to resolve. Compile only the two entry points listed in
+`sim/filelist.f`; do not separately compile files that are already included.
 
 ## Tests
 
@@ -48,16 +63,37 @@ The error response follows the two-cycle AHB protocol (`HREADY = 0`, then `HREAD
 
 ## How to run
 
-With Synopsys VCS:
+### Local Synopsys VCS
+
+From the repository root, with VCS installed and licensed:
 
 ```bash
-vcs -full64 -sverilog +define+TEST_NAME=error_injection_seq_test design.sv testbench.sv
+./sim/run.sh error_injection_seq_test
+# Optional simulation arguments, such as a reproducible random seed:
+./sim/run.sh normal_burst_seq_test +ntb_random_seed=123
+```
+
+Equivalently:
+
+```bash
+vcs -full64 -sverilog +define+TEST_NAME=error_injection_seq_test -f sim/filelist.f
 ./simv
 ```
 
-On EDA Playground: select **SystemVerilog/Verilog** and **Synopsys VCS**, add `+define+TEST_NAME=<test name>` to **Compile Options**, then click **Run**.
+The filelist paths are relative to the repository root. The run script
+automatically changes to that directory. The default test is
+`burst_seq_w_busy_in_read_write_trans`.
 
-Add `+define+ASSERT_OFF` to disable assertions. The waveform is written to `AHB_APB_Bridge_dump.vcd`.
+### EDA Playground
+
+For the existing flat-file playground workflow, use `rtl/design.sv` as
+the design entry point and `tb/top/testbench.sv` as the testbench entry
+point. Add all files reached by their include directives under their
+original basenames. Select SystemVerilog/Verilog and Synopsys VCS, and
+add `+define+TEST_NAME=<test name>` to Compile Options.
+
+Add `+define+ASSERT_OFF` to disable assertions when needed for debugging.
+The waveform is written to `AHB_APB_Bridge_dump.vcd`.
 
 ## Checking the results
 

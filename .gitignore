@@ -1,0 +1,18 @@
+# Simulator-generated output
+simv
+simv.daidir/
+csrc/
+ucli.key
+*.vcd
+*.vpd
+*.fsdb
+*.wlf
+*.vdb/
+*.ucdb
+*.log
+result.zip
+
+# Editor / OS files
+.vscode/
+*~
+.DS_Store
