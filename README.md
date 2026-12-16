@@ -4,7 +4,7 @@ An AMBA AHB to APB bridge (Verilog) with a class-based SystemVerilog verificatio
 
 ## Testbench architecture
 
-![Testbench architecture](docs/tb_architecture.svg)
+![Testbench architecture](tb_architecture.svg)
 
 - **AHB agent:** the generator creates transactions, the driver puts them on the bus, and the monitor samples the bus and collects coverage.
 - **APB agent:** the driver models the APB slaves (returns read data), and the monitor captures APB transfers.
