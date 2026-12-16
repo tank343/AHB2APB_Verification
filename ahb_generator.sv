@@ -1,0 +1,733 @@
+// ============================================================================
+// File Name: ahb_generator.sv
+// Description: AHB Generator block producing single and burst transactions 
+//              (INCR, WRAP4, INCR4, WRAP8, INCR8, WRAP16, INCR16) for AHB bus.
+// ============================================================================
+
+class ahb_generator;
+
+  mailbox #(ahb_trans_item) gen2drv;
+
+  // Constructor
+  function new(mailbox #(ahb_trans_item) gen2drv);
+    this.gen2drv = gen2drv;
+  endfunction 
+
+  // Helper task to push items to mailbox directly
+  task send_item (ahb_trans_item tr_item);
+    gen2drv.put(tr_item);
+  endtask
+
+  // ---------------------------------------------------------------
+  // 1. Generating SINGLE transaction (HBURST = 3'b000)
+  // ---------------------------------------------------------------
+  task single_transaction_gen (
+    bit error = 0, 
+    bit rst_dis = 1,
+    bit busy_state_dis = 1,
+    bit hwrite
+  );
+    ahb_trans_item xtn;
+    logic [31:0]   haddr;
+    logic [2:0]    hburst = 3'd0; // 3'b000 = SINGLE
+
+    // First beat: NONSEQ
+    xtn = new();
+    assert(xtn.randomize() with {
+      Htrans          == 2'b10; // NONSEQ
+      Hburst          == hburst;
+      Hwrite          == hwrite;
+      reset_dis       == rst_dis;
+      busy_cycles_dis == busy_state_dis;
+      error_injection == error;  
+    }) else $fatal(1, "[AHB_GEN] Randomize failed at SINGLE beat!");
+
+    haddr = xtn.Haddr;
+    $display("[AHB_GEN] SINGLE Transaction (NONSEQ):");
+    xtn.print();
+    gen2drv.put(xtn);
+
+    if (xtn.Hresetn == 1'b0) begin
+      $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn.Hresetn);
+      return;
+    end 
+
+    // Send IDLE after single transfer
+    xtn = new();
+    assert(xtn.randomize() with { 
+      Htrans          == 2'b00; // IDLE
+      error_injection == 1'b0;  
+      reset_dis       == 1'b1;  
+      busy_cycles_dis == 1'b1;
+    }) else $fatal(1, "[AHB_GEN] Randomize failed at IDLE beat!");
+
+    $display("[AHB_GEN] SINGLE End (IDLE):");
+    xtn.print();
+    gen2drv.put(xtn);
+  endtask
+
+  // ---------------------------------------------------------------
+  // 2. Generating INCR burst (HBURST = 3'b001 - Unspecified length)
+  // ---------------------------------------------------------------
+  task incr_burst_gen ( 
+    bit error = 0,  
+    bit rst_dis = 1,
+    bit busy_state_dis = 1,
+    bit hwrite
+  );
+    ahb_trans_item xtn;
+    ahb_trans_item xtn_next;
+    logic [31:0]   haddr;
+    logic [2:0]    hburst = 3'd1; // 3'b001 = INCR
+
+    // First beat: NONSEQ
+    xtn = new();
+    assert(xtn.randomize() with {
+      Htrans          == 2'b10; // NONSEQ
+      Hburst          == hburst;
+      Hwrite          == hwrite;
+      reset_dis       == rst_dis;
+      busy_cycles_dis == busy_state_dis;
+      error_injection == error;
+    }) else $fatal(1, "[AHB_GEN] Randomize failed at INCR first beat!");
+
+    haddr = xtn.Haddr;
+    $display("[AHB_GEN] INCR Beat 0 (NONSEQ):");
+    xtn.print();
+    gen2drv.put(xtn);
+    $display("[GEN] length = %0d", xtn.length);
+
+    if (xtn.Hresetn == 1'b0) begin
+      $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn.Hresetn);
+      return;
+    end
+
+    // Subsequent beats: SEQ
+    for (int i = 0; i < xtn.length - 1; i++) begin 
+      xtn_next = new();
+      assert(xtn_next.randomize() with {
+        Htrans          == 2'b11; // SEQ
+        Hburst          == hburst;
+        Hwrite          == hwrite;
+        Haddr           == haddr + 4;
+        error_injection == error;
+        reset_dis       == rst_dis;
+        busy_cycles_dis == busy_state_dis;
+      }) else $fatal(1, "[AHB_GEN] Randomize failed at INCR SEQ beat %0d!", i+1);
+
+      $display("[AHB_GEN] INCR Beat %0d (SEQ):", i+1);
+      xtn_next.print();
+      haddr = xtn_next.Haddr;
+      gen2drv.put(xtn_next);
+
+      if (xtn_next.Hresetn == 1'b0) begin
+        $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn_next.Hresetn);
+        break;
+      end
+    end  
+
+    // Send IDLE after burst
+    xtn = new();
+    assert(xtn.randomize() with { 
+      Htrans          == 2'b00; // IDLE
+      error_injection == 1'b0; 
+      reset_dis       == 1'b1; 
+      busy_cycles_dis == 1'b1;
+    }) else $fatal(1, "[AHB_GEN] Randomize failed at IDLE beat!");
+
+    $display("[AHB_GEN] INCR End (IDLE):");
+    xtn.print();
+    gen2drv.put(xtn);
+  endtask
+
+  // ---------------------------------------------------------------
+  // 3. Generating WRAP4 burst (HBURST = 3'b010 - 16-byte boundary)
+  // ---------------------------------------------------------------
+  task wrap4_burst_gen (
+    bit error = 0, 
+    bit rst_dis = 1, 
+    bit busy_state_dis = 1, 
+    bit hwrite
+  );
+    ahb_trans_item xtn;
+    ahb_trans_item xtn_next; 
+    logic [31:0]   haddr;
+    logic [2:0]    hburst = 3'd2; // 3'b010 = WRAP4
+
+    // First beat: NONSEQ
+    xtn = new();
+    assert(xtn.randomize() with {
+      Htrans          == 2'b10;
+      Hburst          == hburst;
+      Hwrite          == hwrite;
+      reset_dis       == rst_dis;
+      busy_cycles_dis == busy_state_dis;
+      error_injection == error;
+    }) else $fatal(1, "[AHB_GEN] Randomize failed at WRAP4 first beat!");
+
+    haddr = xtn.Haddr;
+    $display("[AHB_GEN] WRAP4 Beat 0 (NONSEQ):");
+    xtn.print();
+    gen2drv.put(xtn);
+
+    if (xtn.Hresetn == 1'b0) begin
+      $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn.Hresetn);
+      return;
+    end
+
+    // 3 SEQ Beats with bit-slicing wrap formula (2 bits [3:2])
+    for (int i = 0; i < 3; i++) begin
+      xtn_next = new();
+      assert(xtn_next.randomize() with { 
+        Htrans          == 2'b11; // SEQ
+        Hburst          == hburst;
+        Hwrite          == hwrite; 
+        Haddr           == {haddr[31:4], haddr[3:2] + 1'b1, haddr[1:0]};
+        error_injection == error; 
+        reset_dis       == rst_dis; 
+        busy_cycles_dis == busy_state_dis;
+      }) else $fatal(1, "[AHB_GEN] Randomize failed at WRAP4 SEQ beat %0d!", i+1);
+
+      $display("[AHB_GEN] WRAP4 Beat %0d (SEQ):", i+1);
+      xtn_next.print();
+      haddr = xtn_next.Haddr;
+      gen2drv.put(xtn_next);
+
+      if (xtn_next.Hresetn == 1'b0) begin
+        $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn_next.Hresetn);
+        break;
+      end
+    end  
+
+    // Send IDLE after burst
+    xtn = new();
+    assert(xtn.randomize() with { 
+      Htrans          == 2'b00; 
+      error_injection == 1'b0; 
+      reset_dis       == 1'b1; 
+      busy_cycles_dis == 1'b1;
+    });
+    $display("[AHB_GEN] WRAP4 End (IDLE):");
+    xtn.print();
+    gen2drv.put(xtn);
+  endtask
+
+  // ---------------------------------------------------------------
+  // 4. Generating INCR4 burst (HBURST = 3'b011 - 4 beats)
+  // ---------------------------------------------------------------
+  task incr4_burst_gen (
+    bit error = 0, 
+    bit rst_dis = 1, 
+    bit busy_state_dis = 1, 
+    bit hwrite
+  );
+    ahb_trans_item xtn;
+    ahb_trans_item xtn_next;
+    logic [31:0]   haddr;
+    logic [2:0]    hburst = 3'd3; // 3'b011 = INCR4
+
+    // First beat: NONSEQ
+    xtn = new();
+    assert(xtn.randomize() with {
+      Htrans          == 2'b10;
+      Hburst          == hburst;
+      Hwrite          == hwrite;
+      reset_dis       == rst_dis;
+      busy_cycles_dis == busy_state_dis;
+      error_injection == error;
+    }) else $fatal(1, "[AHB_GEN] Randomize failed at INCR4 first beat!");
+
+    haddr = xtn.Haddr;
+    $display("[AHB_GEN] INCR4 Beat 0 (NONSEQ):");
+    xtn.print();
+    gen2drv.put(xtn);
+
+    if (xtn.Hresetn == 1'b0) begin
+      $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn.Hresetn);
+      return;
+    end
+
+    // 3 SEQ Beats
+    for (int i = 0; i < 3; i++) begin
+      xtn_next = new();
+      assert(xtn_next.randomize() with { 
+        Htrans          == 2'b11; // SEQ
+        Hburst          == hburst; 
+        Hwrite          == hwrite;
+        Haddr           == haddr + 4; 
+        error_injection == error;
+        reset_dis       == rst_dis; 
+        busy_cycles_dis == busy_state_dis;
+      }) else $fatal(1, "[AHB_GEN] Randomize failed at INCR4 SEQ beat %0d!", i+1);
+
+      $display("[AHB_GEN] INCR4 Beat %0d (SEQ):", i+1);
+      xtn_next.print();
+      haddr = xtn_next.Haddr;
+      gen2drv.put(xtn_next);
+
+      if (xtn_next.Hresetn == 1'b0) begin
+        $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn_next.Hresetn);
+        break;
+      end
+    end
+
+    // Send IDLE after burst
+    xtn = new();
+    assert(xtn.randomize() with { 
+      Htrans          == 2'b00; 
+      error_injection == 1'b0; 
+      reset_dis       == 1'b1; 
+      busy_cycles_dis == 1'b1;
+    });
+    $display("[AHB_GEN] INCR4 End (IDLE):");
+    xtn.print();
+    gen2drv.put(xtn);
+  endtask
+
+  // ---------------------------------------------------------------
+  // 5. Generating WRAP8 burst (HBURST = 3'b100 - 32-byte boundary)
+  // ---------------------------------------------------------------
+  task wrap8_burst_gen (
+    bit error = 0, 
+    bit rst_dis = 1, 
+    bit busy_state_dis = 1, 
+    bit hwrite
+  );
+    ahb_trans_item xtn;
+    ahb_trans_item xtn_next;
+    logic [31:0]   haddr;
+    logic [2:0]    hburst = 3'd4; // 3'b100 = WRAP8
+
+    // First beat: NONSEQ
+    xtn = new();
+    assert(xtn.randomize() with {
+      Htrans          == 2'b10;
+      Hburst          == hburst;
+      Hwrite          == hwrite;
+      reset_dis       == rst_dis;
+      busy_cycles_dis == busy_state_dis;
+      error_injection == error;
+    }) else $fatal(1, "[AHB_GEN] Randomize failed at WRAP8 first beat!");
+
+    haddr = xtn.Haddr;
+    $display("[AHB_GEN] WRAP8 Beat 0 (NONSEQ):");
+    xtn.print();
+    gen2drv.put(xtn);
+
+    if (xtn.Hresetn == 1'b0) begin
+      $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn.Hresetn);
+      return;
+    end
+
+    // 7 SEQ Beats with bit-slicing wrap formula (3 bits [4:2])
+    for (int i = 0; i < 7; i++) begin
+      xtn_next = new();
+      assert(xtn_next.randomize() with { 
+        Htrans          == 2'b11; // SEQ
+        Hburst          == hburst; 
+        Hwrite          == hwrite; 
+        Haddr           == {haddr[31:5], haddr[4:2] + 1'b1, haddr[1:0]};
+        error_injection == error; 
+        reset_dis       == rst_dis; 
+        busy_cycles_dis == busy_state_dis;
+      }) else $fatal(1, "[AHB_GEN] Randomize failed at WRAP8 SEQ beat %0d!", i+1);
+
+      $display("[AHB_GEN] WRAP8 Beat %0d (SEQ):", i+1);
+      xtn_next.print();
+      haddr = xtn_next.Haddr;
+      gen2drv.put(xtn_next);
+
+      if (xtn_next.Hresetn == 1'b0) begin
+        $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn_next.Hresetn);
+        break;
+      end
+    end
+      
+    // Send IDLE after burst
+    xtn = new();
+    assert(xtn.randomize() with { 
+      Htrans          == 2'b00; 
+      error_injection == 1'b0; 
+      reset_dis       == 1'b1; 
+      busy_cycles_dis == 1'b1;
+    });
+    $display("[AHB_GEN] WRAP8 End (IDLE):");
+    xtn.print();
+    gen2drv.put(xtn);
+  endtask
+
+  // ---------------------------------------------------------------
+  // 6. Generating INCR8 burst (HBURST = 3'b101 - 8 beats)
+  // ---------------------------------------------------------------
+  task incr8_burst_gen (
+    bit error = 0, 
+    bit rst_dis = 1, 
+    bit busy_state_dis = 1, 
+    bit hwrite
+  );
+    ahb_trans_item xtn;
+    ahb_trans_item xtn_next;
+    logic [31:0]   haddr;
+    logic [2:0]    hburst = 3'd5; // 3'b101 = INCR8
+
+    // First beat: NONSEQ
+    xtn = new();
+    assert(xtn.randomize() with {
+      Htrans          == 2'b10;
+      Hburst          == hburst;
+      Hwrite          == hwrite;
+      reset_dis       == rst_dis;
+      busy_cycles_dis == busy_state_dis;
+      error_injection == error;
+    }) else $fatal(1, "[AHB_GEN] Randomize failed at INCR8 first beat!");
+
+    haddr = xtn.Haddr;
+    $display("[AHB_GEN] INCR8 Beat 0 (NONSEQ):");
+    xtn.print();
+    gen2drv.put(xtn);
+
+    if (xtn.Hresetn == 1'b0) begin
+      $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn.Hresetn);
+      return;
+    end
+
+    // 7 SEQ Beats
+    for (int i = 0; i < 7; i++) begin
+      xtn_next = new();
+      assert(xtn_next.randomize() with {
+        Htrans          == 2'b11; // SEQ
+        Hburst          == hburst;
+        Hwrite          == hwrite; 
+        Haddr           == haddr + 4;
+        error_injection == error;
+        reset_dis       == rst_dis; 
+        busy_cycles_dis == busy_state_dis;
+      }) else $fatal(1, "[AHB_GEN] Randomize failed at INCR8 SEQ beat %0d!", i+1);
+
+      $display("[AHB_GEN] INCR8 Beat %0d (SEQ):", i+1);
+      xtn_next.print();
+      haddr = xtn_next.Haddr;
+      gen2drv.put(xtn_next);
+
+      if (xtn_next.Hresetn == 1'b0) begin
+        $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn_next.Hresetn);
+        break;
+      end
+    end
+      
+    // Send IDLE after burst
+    xtn = new();
+    assert(xtn.randomize() with { 
+      Htrans          == 2'b00; 
+      error_injection == 1'b0; 
+      reset_dis       == 1'b1; 
+      busy_cycles_dis == 1'b1;
+    });
+    $display("[AHB_GEN] INCR8 End (IDLE):");
+    xtn.print();
+    gen2drv.put(xtn);
+  endtask
+
+  // ---------------------------------------------------------------
+  // 7. Generating WRAP16 burst (HBURST = 3'b110 - 64-byte boundary)
+  // ---------------------------------------------------------------
+  task wrap16_burst_gen (
+    bit error = 0, 
+    bit rst_dis = 1, 
+    bit busy_state_dis = 1, 
+    bit hwrite
+  );
+    ahb_trans_item xtn;
+    ahb_trans_item xtn_next;
+    logic [31:0]   haddr;
+    logic [2:0]    hburst = 3'd6; // 3'b110 = WRAP16
+
+    // First beat: NONSEQ
+    xtn = new();
+    assert(xtn.randomize() with {
+      Htrans          == 2'b10;
+      Hburst          == hburst;
+      Hwrite          == hwrite;
+      reset_dis       == rst_dis;
+      busy_cycles_dis == busy_state_dis;
+      error_injection == error;
+    }) else $fatal(1, "[AHB_GEN] Randomize failed at WRAP16 first beat!");
+
+    haddr = xtn.Haddr;
+    $display("[AHB_GEN] WRAP16 Beat 0 (NONSEQ):");
+    xtn.print();
+    gen2drv.put(xtn);
+
+    if (xtn.Hresetn == 1'b0) begin
+      $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn.Hresetn);
+      return;
+    end
+
+    // 15 SEQ Beats with bit-slicing wrap formula (4 bits [5:2])
+    for (int i = 0; i < 15; i++) begin
+      xtn_next = new();
+      assert(xtn_next.randomize() with { 
+        Htrans          == 2'b11; // SEQ
+        Hburst          == hburst; 
+        Hwrite          == hwrite; 
+        Haddr           == {haddr[31:6], haddr[5:2] + 1'b1, haddr[1:0]}; 
+        error_injection == error; 
+        reset_dis       == rst_dis; 
+        busy_cycles_dis == busy_state_dis;
+      }) else $fatal(1, "[AHB_GEN] Randomize failed at WRAP16 SEQ beat %0d!", i+1);
+
+      $display("[AHB_GEN] WRAP16 Beat %0d (SEQ):", i+1);
+      xtn_next.print();
+      haddr = xtn_next.Haddr;
+      gen2drv.put(xtn_next);
+
+      if (xtn_next.Hresetn == 1'b0) begin
+        $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn_next.Hresetn);
+        break;
+      end
+    end
+    
+    // Send IDLE after burst
+    xtn = new();
+    assert(xtn.randomize() with { 
+      Htrans          == 2'b00; 
+      error_injection == 1'b0; 
+      reset_dis       == 1'b1; 
+      busy_cycles_dis == 1'b1;
+    });
+    $display("[AHB_GEN] WRAP16 End (IDLE):");
+    xtn.print();
+    gen2drv.put(xtn);
+  endtask
+
+  // ---------------------------------------------------------------
+  // 8. Generating INCR16 burst (HBURST = 3'b111 - 16 beats)
+  // ---------------------------------------------------------------
+  task incr16_burst_gen (
+    bit error = 0,
+    bit rst_dis = 1, 
+    bit busy_state_dis = 1,
+    bit hwrite
+  );
+    ahb_trans_item xtn;
+    ahb_trans_item xtn_next;
+    logic [31:0]   haddr;
+    logic [2:0]    hburst = 3'd7; // 3'b111 = INCR16
+
+    // First beat: NONSEQ
+    xtn = new();
+    assert(xtn.randomize() with {
+      Htrans          == 2'b10;
+      Hburst          == hburst;
+      Hwrite          == hwrite;
+      reset_dis       == rst_dis;
+      busy_cycles_dis == busy_state_dis;
+      error_injection == error;
+    }) else $fatal(1, "[AHB_GEN] Randomize failed at INCR16 first beat!");
+
+    haddr = xtn.Haddr;
+    $display("[AHB_GEN] INCR16 Beat 0 (NONSEQ):");
+    xtn.print();
+    gen2drv.put(xtn);
+
+    if (xtn.Hresetn == 1'b0) begin
+      $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn.Hresetn);
+      return;
+    end
+
+    // 15 SEQ Beats
+    for (int i = 0; i < 15; i++) begin
+      xtn_next = new();
+      assert(xtn_next.randomize() with { 
+        Htrans          == 2'b11; // SEQ
+        Hburst          == hburst; 
+        Hwrite          == hwrite; 
+        Haddr           == haddr + 4; 
+        error_injection == error; 
+        reset_dis       == rst_dis; 
+        busy_cycles_dis == busy_state_dis;
+      }) else $fatal(1, "[AHB_GEN] Randomize failed at INCR16 SEQ beat %0d!", i+1);
+
+      $display("[AHB_GEN] INCR16 Beat %0d (SEQ):", i+1);
+      xtn_next.print();
+      haddr = xtn_next.Haddr;
+      gen2drv.put(xtn_next);
+
+      if (xtn_next.Hresetn == 1'b0) begin
+        $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn_next.Hresetn);
+        break;
+      end
+    end
+    
+    // Send IDLE after burst
+    xtn = new();
+    assert(xtn.randomize() with { 
+      Htrans          == 2'b00; 
+      error_injection == 1'b0; 
+      reset_dis       == 1'b1; 
+      busy_cycles_dis == 1'b1;
+    });
+    $display("[AHB_GEN] INCR16 End (IDLE):");
+    xtn.print();
+    gen2drv.put(xtn);
+  endtask  
+
+  // ---------------------------------------------------------------
+  // 9. burst_sequence — Top Scenario controller for Random Stress Test
+  // ---------------------------------------------------------------
+  task burst_sequence(
+    bit error = 0, 
+    bit rst_dis = 1, 
+    bit busy_state_dis = 1, 
+    int transaction_num = 10, 
+    virtual ahb_if.AHB_MCB_MP ahb_drv_vif
+  );
+    repeat (transaction_num) begin
+      randcase
+        1: single_transaction_gen (error, rst_dis, busy_state_dis, $urandom_range(0,1));
+        1: incr_burst_gen         (error, rst_dis, busy_state_dis, $urandom_range(0,1));
+        1: wrap4_burst_gen        (error, rst_dis, busy_state_dis, $urandom_range(0,1));
+        1: incr4_burst_gen        (error, rst_dis, busy_state_dis, $urandom_range(0,1));
+        1: wrap8_burst_gen        (error, rst_dis, busy_state_dis, $urandom_range(0,1));
+        1: incr8_burst_gen        (error, rst_dis, busy_state_dis, $urandom_range(0,1));
+        1: wrap16_burst_gen       (error, rst_dis, busy_state_dis, $urandom_range(0,1));
+        1: incr16_burst_gen       (error, rst_dis, busy_state_dis, $urandom_range(0,1));
+      endcase
+
+      // Inter-burst random gap delay
+      repeat ($urandom_range(1,10)) @(ahb_drv_vif.ahb_drv_cb);
+    end 
+  endtask
+
+  // ---------------------------------------------------------------
+  // 10. Back-to-back SINGLE writes followed by reads (Write-Read Back)
+  // ---------------------------------------------------------------
+  task back_to_back_write_sequence(
+    bit error = 0, 
+    bit rst_dis = 1, 
+    bit busy_state_dis = 1, 
+    int write_transaction_num = 5,
+    int read_transaction_num  = 5,
+    virtual ahb_if.AHB_MCB_MP ahb_drv_vif
+  );
+    ahb_trans_item xtn;
+    logic [31:0]   addr_queue[$]; // Dynamic queue to track written addresses
+    int            busy_cycles;
+
+    // --- Phase 1: Back-to-Back WRITE transfers ---
+    repeat (write_transaction_num) begin
+
+      // Insertion of random BUSY cycles if busy_state_dis == 0
+      if (busy_state_dis == 1'b0 && $urandom_range(0, 1)) begin
+        busy_cycles = $urandom_range(1, 3);
+        repeat (busy_cycles) begin
+          xtn = new();
+          assert(xtn.randomize() with {
+            Htrans          == 2'b01; // BUSY
+            Hburst          == 3'b000;
+            Hwrite          == 1'b1;
+            error_injection == 1'b0;
+            reset_dis       == rst_dis;
+            busy_cycles_dis == 1'b1;
+          });
+          gen2drv.put(xtn);
+        end
+      end
+
+      // Actual WRITE beat
+      xtn = new();
+      assert(xtn.randomize() with {
+        Htrans          == 2'b10;  // NONSEQ
+        Hburst          == 3'b000; // SINGLE
+        Hwrite          == 1'b1;   // WRITE
+        error_injection == error;
+        reset_dis       == rst_dis;
+        busy_cycles_dis == busy_state_dis;
+      }) else $fatal(1, "[AHB_GEN] Randomize failed (back-to-back write)");
+
+      addr_queue.push_back(xtn.Haddr); // Store write address
+      $display("[AHB_GEN] Back-to-Back WRITE -> Addr: 0x%0h", xtn.Haddr);
+      xtn.print();
+      gen2drv.put(xtn);
+    end
+
+    // IDLE after WRITE sequence
+    xtn = new();
+    assert(xtn.randomize() with { 
+      Htrans          == 2'b00; 
+      Hresetn         == 1'b1; 
+      Hwrite          == 1'b1; 
+      error_injection == 1'b0; 
+      reset_dis       == 1'b1; 
+      busy_cycles_dis == 1'b1; 
+    });
+    gen2drv.put(xtn);
+
+    // Clock-synchronized inter-sequence delay
+    repeat ($urandom_range(1, 10)) @(ahb_drv_vif.ahb_drv_cb);
+
+    // --- Phase 2: Back-to-Back READ transfers ---
+    // --- Phase 2: Back-to-Back READ transfers ---
+    repeat (read_transaction_num) begin
+      logic [31:0] target_addr;
+      bit          has_target_addr;
+
+      // Insertion of random BUSY cycles if busy_state_dis == 0
+      if (busy_state_dis == 1'b0 && $urandom_range(0, 1)) begin
+        busy_cycles = $urandom_range(1, 3);
+        repeat (busy_cycles) begin
+          xtn = new();
+          assert(xtn.randomize() with {
+            Htrans          == 2'b01; // BUSY
+            Hburst          == 3'b000;
+            Hwrite          == 1'b0;
+            error_injection == 1'b0;
+            reset_dis       == rst_dis;
+            busy_cycles_dis == 1'b1;
+          });
+          gen2drv.put(xtn);
+        end
+      end
+
+      // Lấy địa chỉ ra biến tạm TRƯỚC khi gọi randomize()
+      if (addr_queue.size() > 0) begin
+        target_addr     = addr_queue.pop_front();
+        has_target_addr = 1'b1;
+      end else begin
+        has_target_addr = 1'b0;
+      end
+
+      // Actual READ beat matching written addresses
+      xtn = new();
+      assert(xtn.randomize() with {
+        Htrans          == 2'b10;  // NONSEQ
+        Hburst          == 3'b000; // SINGLE
+        Hwrite          == 1'b0;   // READ
+        
+        if (has_target_addr) 
+          Haddr == target_addr;
+
+        error_injection == error;
+        reset_dis       == rst_dis;
+        busy_cycles_dis == busy_state_dis;
+      }) else $fatal(1, "[AHB_GEN] Randomize failed (back-to-back read)");
+
+      $display("[AHB_GEN] Back-to-Back READ <- Addr: 0x%0h", xtn.Haddr);
+      xtn.print();
+      gen2drv.put(xtn);
+    end
+
+    // Final IDLE after READ sequence
+    xtn = new();
+    assert(xtn.randomize() with { 
+      Htrans          == 2'b00; 
+      Hresetn         == 1'b1; 
+      Hwrite          == 1'b0; 
+      error_injection == 1'b0; 
+      reset_dis       == 1'b1; 
+      busy_cycles_dis == 1'b1; 
+    });
+    gen2drv.put(xtn);
+  endtask
+
+endclass : ahb_generator

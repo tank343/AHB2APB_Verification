@@ -1,0 +1,167 @@
+class ahb_monitor;
+  virtual ahb_if.AHB_SCB_MP vif;
+  mailbox #(ahb_trans_item) mon2sb;
+  
+  static int outstanding_num = 0;
+  static int mon_data_count = 0;
+  
+  // ---------------------------------------------------------------
+  // Coverage Groups
+  // ---------------------------------------------------------------
+  logic [1:0] cur_htrans = 0;
+  logic [1:0] prev_htrans = 0;
+  
+  covergroup mon_ahb_cg;
+    option.per_instance = 1;
+
+    PREV_HTRANS: coverpoint prev_htrans {bins trans[] = {[0:3]};}
+    CUR_HTRANS : coverpoint cur_htrans {bins trans[] = {[0:3]};}
+
+    CROSS_HTRANS: cross PREV_HTRANS, CUR_HTRANS {
+      illegal_bins bad_transition0 = binsof(PREV_HTRANS.trans[0]) && binsof(CUR_HTRANS.trans[1]);
+      illegal_bins bad_transition1 = binsof(PREV_HTRANS.trans[0]) && binsof(CUR_HTRANS.trans[3]);
+      illegal_bins bad_transition2 = binsof(PREV_HTRANS.trans[1]) && binsof(CUR_HTRANS.trans[0]);
+      illegal_bins bad_transition3 = binsof(PREV_HTRANS.trans[1]) && binsof(CUR_HTRANS.trans[2]);
+      illegal_bins bad_transition4 = binsof(PREV_HTRANS.trans[3]) && binsof(CUR_HTRANS.trans[2]);
+    }
+  endgroup
+  
+  covergroup mon_ahb_rst_cg;
+    option.per_instance = 1;
+    
+    ACTIVE_RST: coverpoint vif.ahb_mon_cb.Hresetn {bins low = {1'b0};}
+    CUR_HTRANS: coverpoint cur_htrans {bins trans[] = {[0:3]};}
+    CROSS_RST_HTRANS: cross ACTIVE_RST, CUR_HTRANS;
+  endgroup
+  
+  covergroup mon_ahb_hready_cg;
+    option.per_instance = 1;
+    
+    HREADY: coverpoint vif.ahb_mon_cb.Hreadyout {
+      bins low  = {1'b0};
+      bins high = {1'b1};
+    }
+    CUR_HTRANS: coverpoint cur_htrans {bins trans[] = {[0:3]};}
+    CROSS_HREADY_HTRANS: cross HREADY, CUR_HTRANS;
+  endgroup
+
+  covergroup mon_ahb_err_cg;
+    option.per_instance = 1;
+
+    ERR_ADDR: coverpoint vif.ahb_mon_cb.Haddr {
+      bins err_addr = {[32'h8C00_0000 : 32'hFFFF_FFFF]};
+    }
+    HRESP_CP: coverpoint vif.ahb_mon_cb.Hresp {
+      bins okay  = {1'b0};
+      bins error = {1'b1};
+    }
+    HREADY_CP: coverpoint vif.ahb_mon_cb.Hreadyout {
+      bins low  = {1'b0};
+      bins high = {1'b1};
+    }
+    CROSS_HRESP_HREADY: cross HRESP_CP, HREADY_CP;
+  endgroup
+ 
+  function new(virtual ahb_if.AHB_SCB_MP vif, mailbox #(ahb_trans_item) mon2sb);
+    this.vif          = vif;
+    this.mon2sb       = mon2sb;
+    mon_ahb_cg        = new();
+    mon_ahb_rst_cg    = new();
+    mon_ahb_hready_cg = new();
+    mon_ahb_err_cg    = new();
+  endfunction
+
+  task run();
+    fork
+      signal_for_cover_calculate();
+      sample_cover();
+      collect_data();
+    join_none 
+  endtask
+ 
+  task collect_data();
+    ahb_trans_item dummy_xtn;
+    ahb_trans_item addr_q[$];
+    ahb_trans_item data_xtn, new_addr_xtn;
+
+    forever begin
+      wait (vif.ahb_mon_cb.Hresetn === 1'b1);
+      addr_q.delete();
+      outstanding_num = 0;
+
+      fork : monitor_threads
+        forever begin
+          @(vif.ahb_mon_cb);
+          if (vif.ahb_mon_cb.Hresetn === 1'b1 &&
+              vif.ahb_mon_cb.Hreadyout && vif.ahb_mon_cb.Hreadyin) begin
+
+            // 1. Hoàn tất Data Phase của transfer ở chu kỳ Address Phase trước đó
+            // (Xảy ra bất kể Htrans hiện tại là IDLE, BUSY, NONSEQ hay SEQ)
+            if (addr_q.size() > 0) begin
+              data_xtn = addr_q.pop_front();
+              if (data_xtn.Hwrite == 1'b1)
+                data_xtn.Hwdata = vif.ahb_mon_cb.Hwdata;
+              else
+                data_xtn.Hrdata = vif.ahb_mon_cb.Hrdata;
+
+              data_xtn.Hresp = vif.ahb_mon_cb.Hresp;
+              mon_data_count++;
+              mon2sb.put(data_xtn);
+            end
+
+            // 2. Bắt Address Phase mới nếu là NONSEQ (2'b10) hoặc SEQ (2'b11)
+            // (Bỏ qua IDLE 2'b00 và BUSY 2'b01)
+            if (vif.ahb_mon_cb.Htrans == 2'b10 || vif.ahb_mon_cb.Htrans == 2'b11) begin
+              new_addr_xtn        = new();
+              new_addr_xtn.Htrans = vif.ahb_mon_cb.Htrans;
+              new_addr_xtn.Hwrite = vif.ahb_mon_cb.Hwrite;
+              new_addr_xtn.Haddr  = vif.ahb_mon_cb.Haddr;
+              new_addr_xtn.Hburst = vif.ahb_mon_cb.Hburst;
+              addr_q.push_back(new_addr_xtn);
+            end
+
+            outstanding_num = addr_q.size();
+          end
+        end
+
+        begin
+          wait (vif.ahb_mon_cb.Hresetn === 1'b0);
+        end
+      join_any
+      disable monitor_threads;
+
+      addr_q.delete();
+      outstanding_num = 0;
+      while (mon2sb.num() > 0) begin
+        void'(mon2sb.try_get(dummy_xtn));
+      end
+
+      wait (vif.ahb_mon_cb.Hresetn === 1'b1);
+    end
+  endtask
+
+  task signal_for_cover_calculate();
+    forever begin
+      @(vif.ahb_mon_cb);
+      if (!vif.ahb_mon_cb.Hresetn) begin
+        prev_htrans = 2'b0;
+        cur_htrans  = 2'b0;
+      end
+      else if (vif.ahb_mon_cb.Hreadyout && vif.ahb_mon_cb.Hreadyin) begin
+        prev_htrans = cur_htrans;
+        cur_htrans  = vif.ahb_mon_cb.Htrans;
+      end
+    end
+  endtask
+
+  task sample_cover();
+    forever begin
+      @(vif.ahb_mon_cb);
+      mon_ahb_cg.sample();
+      mon_ahb_hready_cg.sample();
+      mon_ahb_err_cg.sample();
+      if (vif.ahb_mon_cb.Hreadyout && vif.ahb_mon_cb.Hreadyin)
+        mon_ahb_rst_cg.sample();
+    end
+  endtask
+endclass
