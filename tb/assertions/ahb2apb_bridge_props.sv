@@ -83,8 +83,10 @@ module ahb2apb_bridge_props ();
     // ------------------------------------------------------------------------
     // Auxiliary Sequential Logic
     // ------------------------------------------------------------------------
+    // A checker must not track transfers before reset has been initialized.
+    // Use a four-state comparison so X/Z reset also clears checker state.
     always @(posedge Bridge_Top.Hclk or negedge Bridge_Top.Hresetn) begin
-        if (~Bridge_Top.Hresetn) begin
+        if (Bridge_Top.Hresetn !== 1'b1) begin
             write_val_in_burst  <= 1'b0;
             exp_next_haddr      <= 32'd0;
             check_next_addr_en  <= 1'b0;
@@ -145,7 +147,7 @@ module ahb2apb_bridge_props ();
     // 1.1.1 HTRANS: Giữ nguyên khi HREADY == 0 (Wait States)
     // ------------------------------------------------------------------------
     property p_1_1_1_htrans_stable_wait;
-        @(posedge Bridge_Top.Hclk) disable iff (!Bridge_Top.Hresetn || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || assert_off)
         (ahb_active && !Bridge_Top.Hreadyout) |=> $stable(Bridge_Top.Htrans);
     endproperty
     a_1_1_1_htrans_stable_wait: assert property(p_1_1_1_htrans_stable_wait)
@@ -157,7 +159,7 @@ module ahb2apb_bridge_props ();
     // 1.2.1 HADDR: Giữ nguyên khi HREADY == 0 (trừ khi HTRANS == IDLE)
     // ------------------------------------------------------------------------
     property p_1_2_1_haddr_stable_wait;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || assert_off) 
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || assert_off) 
         (ahb_active && !Bridge_Top.Hreadyout) |=> $stable(Bridge_Top.Haddr);
     endproperty
     a_1_2_1_haddr_stable_wait : assert property (p_1_2_1_haddr_stable_wait)
@@ -168,7 +170,7 @@ module ahb2apb_bridge_props ();
     // 1.2.2 HADDR: Giữ nguyên khi HREADY == 1 và HTRANS == BUSY
     // ------------------------------------------------------------------------
     property p_1_2_2_haddr_stable_busy;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || assert_off)
         (hready_all && (Bridge_Top.Htrans==HTRANS_BUSY)) |=> $stable(Bridge_Top.Haddr);
     endproperty
     a_1_2_2_haddr_stable_busy : assert property (p_1_2_2_haddr_stable_busy)
@@ -179,7 +181,7 @@ module ahb2apb_bridge_props ();
     // 1.2.3 HADDR: Căn chỉnh địa chỉ theo Word (HADDR % 4 == 0)
     // ------------------------------------------------------------------------
     property p_1_2_3_haddr_word_aligned;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || assert_off)
         ((Bridge_Top.Htrans==HTRANS_NONSEQ)||(Bridge_Top.Htrans == HTRANS_SEQ))
         |-> (Bridge_Top.Haddr[1:0] == 2'b00);
     endproperty
@@ -191,7 +193,7 @@ module ahb2apb_bridge_props ();
     // 1.2.4 HADDR: Tính toán địa chỉ kế tiếp trong Burst (INCRx / WRAPx)
     // ------------------------------------------------------------------------
     property p_1_2_4_haddr_burst_calc;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn||assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || assert_off)
         (check_next_addr_en && ((Bridge_Top.Htrans == HTRANS_SEQ) || (Bridge_Top.Htrans == HTRANS_BUSY)))
         |-> (Bridge_Top.Haddr == exp_next_haddr);
     endproperty
@@ -204,7 +206,7 @@ module ahb2apb_bridge_props ();
     // 1.3.1 HWRITE: Giữ nguyên khi HREADY == 0
     // ------------------------------------------------------------------------
     property p_1_3_1_hwrite_stable_wait;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || assert_off)
         (ahb_active && !Bridge_Top.Hreadyout) |=> $stable(Bridge_Top.Hwrite);
     endproperty
     a_1_3_1_hwrite_stable_wait : assert property (p_1_3_1_hwrite_stable_wait)
@@ -215,7 +217,7 @@ module ahb2apb_bridge_props ();
     // 1.3.2 & 1.3.3 HWRITE: Giữ nguyên khi HREADY == 1 và HTRANS == BUSY
     // ------------------------------------------------------------------------
     property p_1_3_2_hwrite_stable_busy;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || assert_off)
         (hready_all && (Bridge_Top.Htrans == HTRANS_BUSY)) |=> $stable(Bridge_Top.Hwrite);
     endproperty
     a_1_3_2_hwrite_stable_busy : assert property (p_1_3_2_hwrite_stable_busy)
@@ -226,7 +228,7 @@ module ahb2apb_bridge_props ();
     // 1.3.4 HWRITE: Giữ nguyên suốt một chuỗi Burst
     // ------------------------------------------------------------------------
     property p_1_3_4_hwrite_same_in_burst;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || assert_off)
         (hready_all && ((Bridge_Top.Htrans == HTRANS_BUSY) || (Bridge_Top.Htrans == HTRANS_SEQ)))
         |-> (Bridge_Top.Hwrite == write_val_in_burst);
     endproperty
@@ -238,7 +240,7 @@ module ahb2apb_bridge_props ();
     // 1.4.1 HWDATA: Giữ nguyên khi HREADY == 0
     // ------------------------------------------------------------------------
     property p_1_4_1_hwdata_stable_wait;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || assert_off)
         (ahb_active && !Bridge_Top.Hreadyout && Bridge_Top.Hwrite) |=> $stable(Bridge_Top.Hwdata);
     endproperty
     a_1_4_1_hwdata_stable_wait : assert property (p_1_4_1_hwdata_stable_wait)
@@ -249,7 +251,7 @@ module ahb2apb_bridge_props ();
     // 1.4.2 HWDATA: Giữ nguyên khi HREADY == 1 và HTRANS == BUSY
     // ------------------------------------------------------------------------
     property p_1_4_2_hwdata_stable_busy;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || assert_off)
         (hready_all && (Bridge_Top.Htrans == HTRANS_BUSY) && Bridge_Top.Hwrite)
         |=> $stable(Bridge_Top.Hwdata);
     endproperty
@@ -261,7 +263,7 @@ module ahb2apb_bridge_props ();
     // 1.6 HRESP, HREADY: Phản hồi lỗi ERROR chuẩn 2 chu kỳ
     // ------------------------------------------------------------------------
     property p_1_6_two_cycle_error_resp;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || assert_off)
         $rose(Bridge_Top.Hresp) |-> (!Bridge_Top.Hreadyout ##1 (Bridge_Top.Hresp && Bridge_Top.Hreadyout));
     endproperty
     a_1_6_two_cycle_error_resp : assert property (p_1_6_two_cycle_error_resp)
@@ -276,7 +278,7 @@ module ahb2apb_bridge_props ();
     // 2.1 SETUP Phase: PSEL != 0 && PENABLE == 0 |=> PENABLE == 1
     // ------------------------------------------------------------------------
     property p_2_1_apb_setup_to_access;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || assert_off)
         ((Bridge_Top.Pselx != PSEL_NONE) && !Bridge_Top.Penable)
         |=> ((Bridge_Top.Pselx != PSEL_NONE) && Bridge_Top.Penable);
     endproperty
@@ -288,7 +290,7 @@ module ahb2apb_bridge_props ();
     // 2.2 ACCESS Phase: PWRITE, PSEL, PADDR, PWDATA giữ nguyên từ pha SETUP
     // ------------------------------------------------------------------------
     property p_2_2_apb_access_signals_stable;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || assert_off)
         ((Bridge_Top.Pselx != PSEL_NONE) && Bridge_Top.Penable)
         |-> ($stable(Bridge_Top.Pwrite) &&
              $stable(Bridge_Top.Pselx)  &&
@@ -303,7 +305,7 @@ module ahb2apb_bridge_props ();
     // 2.3.2 PADDR: Căn chỉnh địa chỉ theo Word (PADDR % 4 == 0)
     // ------------------------------------------------------------------------
     property p_2_3_2_paddr_word_aligned;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || assert_off)
         (Bridge_Top.Pselx != PSEL_NONE) |-> (Bridge_Top.Paddr[1:0] == 2'b00);
     endproperty
     a_2_3_2_paddr_word_aligned : assert property (p_2_3_2_paddr_word_aligned)
@@ -314,7 +316,7 @@ module ahb2apb_bridge_props ();
     // 2.6.1 PSELx: Ánh xạ đúng với dải địa chỉ PADDR của 3 Slave
     // ------------------------------------------------------------------------
     property p_2_6_1_pselx_corresponds_paddr;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || assert_off)
         (Bridge_Top.Pselx != PSEL_NONE) |-> (
             ((Bridge_Top.Paddr >= SLAVE0_START) && (Bridge_Top.Paddr <= SLAVE0_END) && (Bridge_Top.Pselx == PSEL_SLAVE0)) ||
             ((Bridge_Top.Paddr >= SLAVE1_START) && (Bridge_Top.Paddr <= SLAVE1_END) && (Bridge_Top.Pselx == PSEL_SLAVE1)) ||
@@ -334,7 +336,7 @@ module ahb2apb_bridge_props ();
     // 3.1 Không có outstanding AHB address -> PSELx == 0 && PENABLE == 0
     // ------------------------------------------------------------------------
     property p_3_1_no_outstanding_ahb_addr;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || !$past(Bridge_Top.Hresetn) || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || ($past(Bridge_Top.Hresetn) !== 1'b1) || assert_off)
         ((out_ahb_addr_cnt == 0) && !(ahb_valid_xfr && ahb_addr_hit))
         |-> ((Bridge_Top.Pselx == PSEL_NONE) && (Bridge_Top.Penable == 1'b0));
     endproperty
@@ -346,7 +348,7 @@ module ahb2apb_bridge_props ();
     // 3.2 Không có outstanding AHB write data -> ~(PSELx != 0 && PWRITE == 1)
     // ------------------------------------------------------------------------
     property p_3_2_no_outstanding_ahb_wdata;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || !$past(Bridge_Top.Hresetn) || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || ($past(Bridge_Top.Hresetn) !== 1'b1) || assert_off)
         ((out_ahb_wdata_cnt == 0) && !(ahb_valid_xfr && ahb_addr_hit && Bridge_Top.Hwrite))
         |-> !((Bridge_Top.Pselx != PSEL_NONE) && (Bridge_Top.Pwrite == 1'b1));
     endproperty
@@ -358,7 +360,7 @@ module ahb2apb_bridge_props ();
     // 3.3 Không có APB read data sẵn sàng -> Không chốt AHB Read ở Data Phase
     // ------------------------------------------------------------------------
     property p_3_3_no_outstanding_apb_rdata;
-        @(posedge Bridge_Top.Hclk) disable iff (~Bridge_Top.Hresetn || !$past(Bridge_Top.Hresetn) || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || ($past(Bridge_Top.Hresetn) !== 1'b1) || assert_off)
         ((apb_rdata_ready_cnt == 0) && !(apb_xfer_done && !Bridge_Top.Pwrite))
         |-> !(hready_all && data_phase_valid && !data_phase_write && data_phase_addr_hit);
     endproperty
