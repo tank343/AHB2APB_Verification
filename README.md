@@ -20,7 +20,19 @@ An AMBA AHB to APB bridge (Verilog) with a class-based SystemVerilog verificatio
 | `0x8800_0000` - `0x8BFF_FFFF` | `100` |
 | Any other address | No APB access, `HRESP = ERROR` |
 
-The error response follows the two-cycle AHB protocol (`HREADY = 0`, then `HREADY = 1`, with `HRESP = ERROR` in both). If the APB side is still busy, the bridge inserts wait states first.
+The error response uses two cycles (`HREADYOUT = 0`, then `HREADYOUT = 1`, with `HRESP = ERROR` in both). Unmapped requests never select an APB slave.
+
+## Bridge transfer timing
+
+This revision uses a single-outstanding, non-posted bridge: the AHB address and
+control are captured only on a valid address-phase handshake. For writes, the
+following AHB data phase is captured before APB SETUP. Each mapped transfer
+performs one APB SETUP and one ACCESS cycle (fixed-latency APB, no `PREADY`).
+The bridge then completes the AHB data phase; for reads, `HRDATA` is registered
+at the end of ACCESS and stable before `HREADYOUT` is asserted. A new AHB
+address can be accepted on the completion edge. This conservative design trades
+throughput for explicit, lossless transaction ownership. Simulation regression
+is still required to validate the change.
 
 ## Repository structure
 
@@ -43,7 +55,7 @@ AHB2APB_Verification/
 └── README.md
 ```
 
-The original RTL and SystemVerilog testbench source contents are preserved.
+The RTL has been refactored to use the explicit transfer timing above. The current SystemVerilog testbench is unchanged.
 The filelist supplies include search paths so existing include directives
 continue to resolve. Compile only the two entry points listed in
 `sim/filelist.f`; do not separately compile files that are already included.
@@ -105,7 +117,7 @@ Do not rely on `TEST PASSED` alone. Also check that:
 
 ## Known limitations
 
-- The FSM infers unintended latches on `Paddr_temp`, `Pwrite_temp` and `Pwdata_temp`.
+- Only fixed-latency 32-bit APB transfers are supported; APB3 wait states and peripheral errors are not modeled.
 - The scoreboard still reports `TEST PASSED` when no transaction was checked.
 
 ## Credits
