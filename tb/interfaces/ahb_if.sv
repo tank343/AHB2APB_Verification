@@ -7,7 +7,7 @@ interface ahb_if(input bit clk);
   logic[31:0]Hrdata;
   logic[2:0]Hburst;
   logic Hwrite;
-  logic Hresetn;
+  logic Hresetn = 1'b0; // Assert reset before the first clock edge
   logic Hreadyout;
   logic Hreadyin;
   logic[1:0]Hresp;
