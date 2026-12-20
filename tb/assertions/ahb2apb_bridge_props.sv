@@ -336,7 +336,7 @@ module ahb2apb_bridge_props ();
     // 3.1 Không có outstanding AHB address -> PSELx == 0 && PENABLE == 0
     // ------------------------------------------------------------------------
     property p_3_1_no_outstanding_ahb_addr;
-        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || ($past(Bridge_Top.Hresetn, 1, 1'b1, @(posedge Bridge_Top.Hclk)) !== 1'b1) || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || ($past(Bridge_Top.Hresetn) !== 1'b1) || assert_off)
         ((out_ahb_addr_cnt == 0) && !(ahb_valid_xfr && ahb_addr_hit))
         |-> ((Bridge_Top.Pselx == PSEL_NONE) && (Bridge_Top.Penable == 1'b0));
     endproperty
@@ -348,7 +348,7 @@ module ahb2apb_bridge_props ();
     // 3.2 Không có outstanding AHB write data -> ~(PSELx != 0 && PWRITE == 1)
     // ------------------------------------------------------------------------
     property p_3_2_no_outstanding_ahb_wdata;
-        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || ($past(Bridge_Top.Hresetn, 1, 1'b1, @(posedge Bridge_Top.Hclk)) !== 1'b1) || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || ($past(Bridge_Top.Hresetn) !== 1'b1) || assert_off)
         ((out_ahb_wdata_cnt == 0) && !(ahb_valid_xfr && ahb_addr_hit && Bridge_Top.Hwrite))
         |-> !((Bridge_Top.Pselx != PSEL_NONE) && (Bridge_Top.Pwrite == 1'b1));
     endproperty
@@ -360,7 +360,7 @@ module ahb2apb_bridge_props ();
     // 3.3 Không có APB read data sẵn sàng -> Không chốt AHB Read ở Data Phase
     // ------------------------------------------------------------------------
     property p_3_3_no_outstanding_apb_rdata;
-        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || ($past(Bridge_Top.Hresetn, 1, 1'b1, @(posedge Bridge_Top.Hclk)) !== 1'b1) || assert_off)
+        @(posedge Bridge_Top.Hclk) disable iff ((Bridge_Top.Hresetn !== 1'b1) || ($past(Bridge_Top.Hresetn) !== 1'b1) || assert_off)
         ((apb_rdata_ready_cnt == 0) && !(apb_xfer_done && !Bridge_Top.Pwrite))
         |-> !(hready_all && data_phase_valid && !data_phase_write && data_phase_addr_hit);
     endproperty
