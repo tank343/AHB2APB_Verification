@@ -1,36 +1,27 @@
-interface apb_if(input bit clk);
+interface apb_if(input bit clk, input logic Hresetn);
 
+    logic [31:0] Paddr;
+    logic [31:0] Pwdata;
+    logic [31:0] Prdata;
+    logic [2:0]  Pselx;
+    logic        Penable;
+    logic        Pwrite;
 
-	logic[31:0]Paddr;
-	logic[31:0]Pwdata;
-	logic[31:0]Prdata;
-	logic[2:0] Pselx;
-	logic Penable;
-	logic Pwrite;
+    // Reset is a testbench observation of the bridge reset; no DUT port changes.
+    clocking apb_drv_cb @(posedge clk);
+        default input #1 output #1;
+        input Hresetn;
+        input Pselx, Penable, Pwrite, Paddr, Pwdata;
+        output Prdata;
+    endclocking
 
-	clocking apb_drv_cb@(posedge clk);
-	default input#1 output#1;
-	input Pselx;
-    input Penable;
-	input Pwrite;
-   	input Paddr;
-	output Prdata;
+    clocking apb_mon_cb @(posedge clk);
+        default input #1 output #1;
+        input Hresetn;
+        input Paddr, Pwdata, Prdata, Pselx, Penable, Pwrite;
+    endclocking
 
-	endclocking
-
-	clocking apb_mon_cb@(posedge clk);
-	default input#1 output#1;
-	input Paddr;
-	input Pwdata;
-	input Prdata;
-	input Pselx;
-	input Penable;
-	input Pwrite;
-
-	endclocking
-
-	modport APB_MCB_MP(clocking apb_drv_cb);
-	modport APB_SCB_MP(clocking apb_mon_cb);
+    modport APB_MCB_MP(clocking apb_drv_cb);
+    modport APB_SCB_MP(clocking apb_mon_cb);
 
 endinterface
-

@@ -7,8 +7,8 @@ An AMBA AHB to APB bridge (Verilog) with a class-based SystemVerilog verificatio
 ![Testbench architecture](docs/tb_architecture.svg)
 
 - **AHB agent:** the generator creates transactions, the driver puts them on the bus, and the monitor samples the bus and collects coverage.
-- **APB agent:** the driver models the APB slaves (returns read data), and the monitor captures APB transfers.
-- **Scoreboard:** compares AHB and APB transactions (address, data, `PSELx`) and collects coverage.
+- **APB agent:** the driver models stateful APB memory (commits writes and returns read data), and the monitor captures APB transfers.
+- **Scoreboard:** compares AHB and APB transactions (address, data, direction, `PSELx`, `HRESP`), checks reads with independent reference memory, and collects coverage.
 - **Assertions:** AHB, APB and cross-protocol checks, attached to the DUT with `bind`.
 
 ## Address map
@@ -81,12 +81,33 @@ zero scoreboard mismatches and no observed assertion failures in the final
 runs. See [regression baseline and improvement backlog](docs/regression_baseline.md)
 for each test's counts, coverage, source provenance and caveats.
 
-The stable source snapshot is preserved on
-[`baseline/8-tests-pass`](https://github.com/tank343/AHB2APB_Verification/tree/baseline/8-tests-pass).
+The historical baseline is preserved in [commit `3e0fe40`](https://github.com/tank343/AHB2APB_Verification/commit/3e0fe40f074b48eb2d5438cfa44dbff897066c3d). The current development version is `main`; re-run the eight tests after each change.
 The three implicit-clock `$past` guards are retained to match the observed
 simulations; they produce known warnings. A separate explicit-clock fix
 exists in Git history and still needs VCS confirmation. These results are
 not merged coverage or proof of complete protocol compliance.
+
+## APB memory model (current main)
+
+The APB driver and scoreboard now maintain **separate sparse associative
+arrays** indexed by byte address. The APB driver commits writes at the end
+of ACCESS, and returns stored data for reads before the ACCESS completion
+edge. The scoreboard updates its independent reference memory from completed
+AHB writes with OKAY response; it checks both PRDATA and HRDATA against
+the expected value. A later write to the same address replaces the word.
+
+Unwritten words have deterministic address-derived initial contents to
+exercise both data ranges: if address bit 2 is set, the word is
+`{16'h0000, addr[17:2]}`; otherwise it is `addr ^ 32'hA5A5_5A5A`.
+The testbench policy is to clear both memories on observed bridge reset.
+There is no change to the bridge RTL or external DUT ports.
+
+In `back_to_back_write_seq_test`, expect 15 checked read-backs
+(`[SB_MEM_READBACK]` and `SB_MEMORY_SUMMARY`), not unrelated random values.
+The directed test now also requires exactly 30 checked completions and 15
+read-backs for a passing scoreboard verdict.
+These improvements require a fresh VCS regression; historical results
+above apply only to the baseline commit.
 
 ## How to run
 
@@ -133,8 +154,8 @@ Do not rely on `TEST PASSED` alone. Also check that:
 ## Known limitations
 
 - Only fixed-latency 32-bit APB transfers are supported; APB3 wait states and peripheral errors are not modeled.
-- The APB driver returns generated read data; it does not yet implement a memory model or read-back verification.
-- The scoreboard still reports `TEST PASSED` when no transaction was checked and does not include assertion failures in that verdict.
+- The memory checker tracks completed AHB writes. Independent stimulus-to-bus accounting, reset epoch/abort synchronization, and APB writes completed immediately before AHB abort still need dedicated checks.
+- The scoreboard does not yet include assertion failures in its final verdict.
 - See the [baseline backlog](docs/regression_baseline.md#known-limitations-and-improvement-backlog) for the prioritized checker and coverage improvements.
 
 ## Credits

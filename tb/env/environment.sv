@@ -28,7 +28,7 @@ class environment;
     
     ahb_agt = new(ahb_drv_vif, ahb_mon_vif, ahb_mon2sb);
         apb_agt = new(apb_drv_vif, apb_mon_vif, apb_mon2sb);
-        sb      = new(ahb_mon2sb, apb_mon2sb);
+        sb      = new(ahb_mon2sb, apb_mon2sb, ahb_mon_vif);
     endfunction
 
     task start();

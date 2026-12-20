@@ -23,8 +23,11 @@ class apb_monitor;
     
     // Wait for APB enable (setup + enable phase complete)
     do @(vif.apb_mon_cb);
-    while (!(vif.apb_mon_cb.Penable & (vif.apb_mon_cb.Pselx !=0)));
+    while (!(vif.apb_mon_cb.Hresetn === 1'b1 &&
+             vif.apb_mon_cb.Penable === 1'b1 &&
+             (vif.apb_mon_cb.Pselx != 3'b000)));
     
+    xtn.Penable = vif.apb_mon_cb.Penable;
     xtn.Paddr = vif.apb_mon_cb.Paddr;
     xtn.Pwrite  = vif.apb_mon_cb.Pwrite;
     xtn.Pselx   = vif.apb_mon_cb.Pselx;

@@ -20,7 +20,7 @@ module top;
     // Interface instances
     // ---------------------------------------------------------------
     ahb_if in0(clock);
-    apb_if in1(clock);
+    apb_if in1(clock, in0.Hresetn);
 
     // ---------------------------------------------------------------
     // DUT instantiation

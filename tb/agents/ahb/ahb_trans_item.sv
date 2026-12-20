@@ -12,7 +12,7 @@ class ahb_trans_item;
   rand bit          busy_cycles_dis; 
   rand int          busy_cycles;     
   rand bit          error_injection;  
-  	   logic        Hresp;     
+  	   logic [1:0]  Hresp;     
        logic        Hreadyout;
   
   // CONSTRAINTS
@@ -80,5 +80,3 @@ class ahb_trans_item;
   endfunction
 
 endclass
-      
-      
