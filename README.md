@@ -31,8 +31,8 @@ performs one APB SETUP and one ACCESS cycle (fixed-latency APB, no `PREADY`).
 The bridge then completes the AHB data phase; for reads, `HRDATA` is registered
 at the end of ACCESS and stable before `HREADYOUT` is asserted. A new AHB
 address can be accepted on the completion edge. This conservative design trades
-throughput for explicit, lossless transaction ownership. Simulation regression
-is still required to validate the change.
+throughput for explicit, lossless transaction ownership. The observed eight-test regression passed; see the baseline report below.
+Further multi-seed regression and checker improvements are still required.
 
 ## Repository structure
 
@@ -55,7 +55,7 @@ AHB2APB_Verification/
 └── README.md
 ```
 
-The RTL has been refactored to use the explicit transfer timing above. The current SystemVerilog testbench is unchanged.
+The RTL has been refactored to use the explicit transfer timing above. The testbench initializes reset before the first clock edge and its assertions use four-state reset guards.
 The filelist supplies include search paths so existing include directives
 continue to resolve. Compile only the two entry points listed in
 `sim/filelist.f`; do not separately compile files that are already included.
@@ -72,6 +72,21 @@ continue to resolve. Compile only the two entry points listed in
 | `burst_seq_w_busy_in_read_write_trans` | Read and write bursts with `BUSY` cycles (default) |
 | `error_injection_seq_test` | Out-of-range address accesses |
 | `mixed_seq_test` | Combination of several scenarios |
+
+## Observed regression baseline
+
+**8/8 tests passed** in the owner-provided VCS runs on December 19–20, 2026:
+1,503 scoreboard-checked completions (including 96 expected ERROR responses),
+zero scoreboard mismatches and no observed assertion failures in the final
+runs. See [regression baseline and improvement backlog](docs/regression_baseline.md)
+for each test's counts, coverage, source provenance and caveats.
+
+The stable source snapshot is preserved on
+[`baseline/8-tests-pass`](https://github.com/tank343/AHB2APB_Verification/tree/baseline/8-tests-pass).
+The three implicit-clock `$past` guards are retained to match the observed
+simulations; they produce known warnings. A separate explicit-clock fix
+exists in Git history and still needs VCS confirmation. These results are
+not merged coverage or proof of complete protocol compliance.
 
 ## How to run
 
@@ -118,7 +133,9 @@ Do not rely on `TEST PASSED` alone. Also check that:
 ## Known limitations
 
 - Only fixed-latency 32-bit APB transfers are supported; APB3 wait states and peripheral errors are not modeled.
-- The scoreboard still reports `TEST PASSED` when no transaction was checked.
+- The APB driver returns generated read data; it does not yet implement a memory model or read-back verification.
+- The scoreboard still reports `TEST PASSED` when no transaction was checked and does not include assertion failures in that verdict.
+- See the [baseline backlog](docs/regression_baseline.md#known-limitations-and-improvement-backlog) for the prioritized checker and coverage improvements.
 
 ## Credits
 
