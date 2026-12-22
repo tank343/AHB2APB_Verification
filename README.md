@@ -106,8 +106,14 @@ In `back_to_back_write_seq_test`, expect 15 checked read-backs
 (`[SB_MEM_READBACK]` and `SB_MEMORY_SUMMARY`), not unrelated random values.
 The directed test now also requires exactly 30 checked completions and 15
 read-backs for a passing scoreboard verdict.
-These improvements require a fresh VCS regression; historical results
-above apply only to the baseline commit.
+**Memory-model regression: 8/8 tests passed** in the owner-provided VCS runs
+on December 21–22, 2026: 1,503 completions (511 mapped writes, 896 mapped
+reads, 96 expected ERROR responses), 30 successful readbacks, zero scoreboard
+and reference mismatches, and no observed assertion failures. See the
+[memory-model regression report](docs/regression_memory_model.md) for per-test
+coverage, provenance, and remaining verification work. The HDL at
+[`4a060b1`](https://github.com/tank343/AHB2APB_Verification/commit/4a060b161bda86c1dc89bacb8b54186bf83ac439)
+is the revision associated with these observed runs.
 
 ## How to run
 
