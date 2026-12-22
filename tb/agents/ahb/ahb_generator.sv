@@ -8,6 +8,15 @@ class ahb_generator;
 
   mailbox #(ahb_trans_item) gen2drv;
 
+  // R01: generator-side accounting (one count per enqueued item).
+  int unsigned generated_items = 0;
+  int unsigned generated_valid = 0;
+  int unsigned generated_reset = 0;
+  int unsigned generated_idle = 0;
+  int unsigned generated_explicit_busy = 0;
+  int unsigned generated_other = 0;
+  int unsigned requested_busy_cycles = 0;
+
   // Constructor
   function new(mailbox #(ahb_trans_item) gen2drv);
     this.gen2drv = gen2drv;
@@ -16,6 +25,22 @@ class ahb_generator;
   // Helper task to push items to mailbox directly
   task send_item (ahb_trans_item tr_item);
     gen2drv.put(tr_item);
+    generated_items++;
+    if (tr_item.Hresetn === 1'b0) begin
+      generated_reset++;
+    end else if (tr_item.Hresetn === 1'b1) begin
+      case (tr_item.Htrans)
+        2'b10, 2'b11: generated_valid++;
+        2'b00: generated_idle++;
+        2'b01: generated_explicit_busy++;
+        default: generated_other++;
+      endcase
+      // Inserted BUSY cycles requested by the item; not bus observations.
+      if (tr_item.busy_cycles > 0)
+        requested_busy_cycles += tr_item.busy_cycles;
+    end else begin
+      generated_other++;
+    end
   endtask
 
   // ---------------------------------------------------------------
@@ -45,7 +70,7 @@ class ahb_generator;
     haddr = xtn.Haddr;
     $display("[AHB_GEN] SINGLE Transaction (NONSEQ):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
 
     if (xtn.Hresetn == 1'b0) begin
       $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn.Hresetn);
@@ -63,7 +88,7 @@ class ahb_generator;
 
     $display("[AHB_GEN] SINGLE End (IDLE):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
   endtask
 
   // ---------------------------------------------------------------
@@ -94,7 +119,7 @@ class ahb_generator;
     haddr = xtn.Haddr;
     $display("[AHB_GEN] INCR Beat 0 (NONSEQ):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
     $display("[GEN] length = %0d", xtn.length);
 
     if (xtn.Hresetn == 1'b0) begin
@@ -118,7 +143,7 @@ class ahb_generator;
       $display("[AHB_GEN] INCR Beat %0d (SEQ):", i+1);
       xtn_next.print();
       haddr = xtn_next.Haddr;
-      gen2drv.put(xtn_next);
+      send_item(xtn_next);
 
       if (xtn_next.Hresetn == 1'b0) begin
         $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn_next.Hresetn);
@@ -137,7 +162,7 @@ class ahb_generator;
 
     $display("[AHB_GEN] INCR End (IDLE):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
   endtask
 
   // ---------------------------------------------------------------
@@ -168,7 +193,7 @@ class ahb_generator;
     haddr = xtn.Haddr;
     $display("[AHB_GEN] WRAP4 Beat 0 (NONSEQ):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
 
     if (xtn.Hresetn == 1'b0) begin
       $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn.Hresetn);
@@ -191,7 +216,7 @@ class ahb_generator;
       $display("[AHB_GEN] WRAP4 Beat %0d (SEQ):", i+1);
       xtn_next.print();
       haddr = xtn_next.Haddr;
-      gen2drv.put(xtn_next);
+      send_item(xtn_next);
 
       if (xtn_next.Hresetn == 1'b0) begin
         $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn_next.Hresetn);
@@ -209,7 +234,7 @@ class ahb_generator;
     });
     $display("[AHB_GEN] WRAP4 End (IDLE):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
   endtask
 
   // ---------------------------------------------------------------
@@ -240,7 +265,7 @@ class ahb_generator;
     haddr = xtn.Haddr;
     $display("[AHB_GEN] INCR4 Beat 0 (NONSEQ):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
 
     if (xtn.Hresetn == 1'b0) begin
       $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn.Hresetn);
@@ -263,7 +288,7 @@ class ahb_generator;
       $display("[AHB_GEN] INCR4 Beat %0d (SEQ):", i+1);
       xtn_next.print();
       haddr = xtn_next.Haddr;
-      gen2drv.put(xtn_next);
+      send_item(xtn_next);
 
       if (xtn_next.Hresetn == 1'b0) begin
         $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn_next.Hresetn);
@@ -281,7 +306,7 @@ class ahb_generator;
     });
     $display("[AHB_GEN] INCR4 End (IDLE):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
   endtask
 
   // ---------------------------------------------------------------
@@ -312,7 +337,7 @@ class ahb_generator;
     haddr = xtn.Haddr;
     $display("[AHB_GEN] WRAP8 Beat 0 (NONSEQ):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
 
     if (xtn.Hresetn == 1'b0) begin
       $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn.Hresetn);
@@ -335,7 +360,7 @@ class ahb_generator;
       $display("[AHB_GEN] WRAP8 Beat %0d (SEQ):", i+1);
       xtn_next.print();
       haddr = xtn_next.Haddr;
-      gen2drv.put(xtn_next);
+      send_item(xtn_next);
 
       if (xtn_next.Hresetn == 1'b0) begin
         $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn_next.Hresetn);
@@ -353,7 +378,7 @@ class ahb_generator;
     });
     $display("[AHB_GEN] WRAP8 End (IDLE):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
   endtask
 
   // ---------------------------------------------------------------
@@ -384,7 +409,7 @@ class ahb_generator;
     haddr = xtn.Haddr;
     $display("[AHB_GEN] INCR8 Beat 0 (NONSEQ):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
 
     if (xtn.Hresetn == 1'b0) begin
       $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn.Hresetn);
@@ -407,7 +432,7 @@ class ahb_generator;
       $display("[AHB_GEN] INCR8 Beat %0d (SEQ):", i+1);
       xtn_next.print();
       haddr = xtn_next.Haddr;
-      gen2drv.put(xtn_next);
+      send_item(xtn_next);
 
       if (xtn_next.Hresetn == 1'b0) begin
         $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn_next.Hresetn);
@@ -425,7 +450,7 @@ class ahb_generator;
     });
     $display("[AHB_GEN] INCR8 End (IDLE):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
   endtask
 
   // ---------------------------------------------------------------
@@ -456,7 +481,7 @@ class ahb_generator;
     haddr = xtn.Haddr;
     $display("[AHB_GEN] WRAP16 Beat 0 (NONSEQ):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
 
     if (xtn.Hresetn == 1'b0) begin
       $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn.Hresetn);
@@ -479,7 +504,7 @@ class ahb_generator;
       $display("[AHB_GEN] WRAP16 Beat %0d (SEQ):", i+1);
       xtn_next.print();
       haddr = xtn_next.Haddr;
-      gen2drv.put(xtn_next);
+      send_item(xtn_next);
 
       if (xtn_next.Hresetn == 1'b0) begin
         $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn_next.Hresetn);
@@ -497,7 +522,7 @@ class ahb_generator;
     });
     $display("[AHB_GEN] WRAP16 End (IDLE):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
   endtask
 
   // ---------------------------------------------------------------
@@ -528,7 +553,7 @@ class ahb_generator;
     haddr = xtn.Haddr;
     $display("[AHB_GEN] INCR16 Beat 0 (NONSEQ):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
 
     if (xtn.Hresetn == 1'b0) begin
       $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn.Hresetn);
@@ -551,7 +576,7 @@ class ahb_generator;
       $display("[AHB_GEN] INCR16 Beat %0d (SEQ):", i+1);
       xtn_next.print();
       haddr = xtn_next.Haddr;
-      gen2drv.put(xtn_next);
+      send_item(xtn_next);
 
       if (xtn_next.Hresetn == 1'b0) begin
         $display("[AHB_GEN] Reset transaction generated! Hresetn = %b", xtn_next.Hresetn);
@@ -569,7 +594,7 @@ class ahb_generator;
     });
     $display("[AHB_GEN] INCR16 End (IDLE):");
     xtn.print();
-    gen2drv.put(xtn);
+    send_item(xtn);
   endtask  
 
   // ---------------------------------------------------------------
@@ -630,7 +655,7 @@ class ahb_generator;
             reset_dis       == rst_dis;
             busy_cycles_dis == 1'b1;
           });
-          gen2drv.put(xtn);
+          send_item(xtn);
         end
       end
 
@@ -648,7 +673,7 @@ class ahb_generator;
       addr_queue.push_back(xtn.Haddr); // Store write address
       $display("[AHB_GEN] Back-to-Back WRITE -> Addr: 0x%0h", xtn.Haddr);
       xtn.print();
-      gen2drv.put(xtn);
+      send_item(xtn);
     end
 
     // IDLE after WRITE sequence
@@ -661,7 +686,7 @@ class ahb_generator;
       reset_dis       == 1'b1; 
       busy_cycles_dis == 1'b1; 
     });
-    gen2drv.put(xtn);
+    send_item(xtn);
 
     // Clock-synchronized inter-sequence delay
     repeat ($urandom_range(1, 10)) @(ahb_drv_vif.ahb_drv_cb);
@@ -685,7 +710,7 @@ class ahb_generator;
             reset_dis       == rst_dis;
             busy_cycles_dis == 1'b1;
           });
-          gen2drv.put(xtn);
+          send_item(xtn);
         end
       end
 
@@ -714,7 +739,7 @@ class ahb_generator;
 
       $display("[AHB_GEN] Back-to-Back READ <- Addr: 0x%0h", xtn.Haddr);
       xtn.print();
-      gen2drv.put(xtn);
+      send_item(xtn);
     end
 
     // Final IDLE after READ sequence
@@ -727,7 +752,7 @@ class ahb_generator;
       reset_dis       == 1'b1; 
       busy_cycles_dis == 1'b1; 
     });
-    gen2drv.put(xtn);
+    send_item(xtn);
   endtask
 
 endclass : ahb_generator

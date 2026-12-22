@@ -38,6 +38,29 @@ class environment;
     endtask
 
     task report();
+        // R01: reports only. Do not declare ledger closure before reset and
+        // end-of-test synchronization are implemented in subsequent steps.
+        $display("[TXN_GEN] items=%0d valid=%0d reset_commands=%0d idle=%0d explicit_busy=%0d other=%0d busy_requested=%0d",
+                 ahb_agt.gen.generated_items, ahb_agt.gen.generated_valid,
+                 ahb_agt.gen.generated_reset, ahb_agt.gen.generated_idle,
+                 ahb_agt.gen.generated_explicit_busy, ahb_agt.gen.generated_other,
+                 ahb_agt.gen.requested_busy_cycles);
+        $display("[TXN_DRV] dequeued=%0d valid_dequeued=%0d reset_dequeued=%0d returned=%0d valid_handshakes=%0d busy_handshakes=%0d",
+                 ahb_agt.drv.dequeued_items, ahb_agt.drv.dequeued_valid,
+                 ahb_agt.drv.dequeued_reset, ahb_agt.drv.returned_items,
+                 ahb_agt.drv.valid_handshakes, ahb_agt.drv.busy_handshakes);
+        $display("[TXN_AHB] accepted=%0d completed=%0d okay=%0d error=%0d other_resp=%0d reset_abort=%0d pending=%0d reset_events=%0d discarded_completed=%0d actual_busy=%0d max_outstanding=%0d",
+                 ahb_agt.mon.accepted_count, ahb_agt.mon.mon_data_count,
+                 ahb_agt.mon.completed_okay, ahb_agt.mon.completed_error,
+                 ahb_agt.mon.completed_other, ahb_agt.mon.reset_abort_count,
+                 ahb_agt.mon.outstanding_num, ahb_agt.mon.reset_events,
+                 ahb_agt.mon.discarded_completed_count, ahb_agt.mon.actual_busy_count,
+                 ahb_agt.mon.max_outstanding);
+        $display("[TXN_APB] setup_cycles=%0d access=%0d",
+                 apb_agt.mon.setup_count, apb_agt.mon.mon_data_count);
+        $display("[TXN_CHECK] mapped_checked=%0d unmapped_checked=%0d ahb_mailbox=%0d apb_mailbox=%0d gen_mailbox=%0d",
+                 sb.mapped_checked_count, sb.unmapped_checked_count,
+                 ahb_mon2sb.num(), apb_mon2sb.num(), ahb_agt.gen2drv.num());
         sb.report();
         $display("SB_AHB_CG: %3.2f%% coverage achieved.", sb.sb_ahb_cg.get_inst_coverage());
         $display("SB_APB_CG: %3.2f%% coverage achieved.", sb.sb_apb_cg.get_inst_coverage());

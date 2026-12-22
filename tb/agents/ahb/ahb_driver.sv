@@ -4,6 +4,14 @@ class ahb_driver;
   
   static int outstanding_num;
   static int drv_data_count;
+
+  // R01: independent counts of dequeued items and driver handshakes.
+  int unsigned dequeued_items = 0;
+  int unsigned dequeued_valid = 0;
+  int unsigned dequeued_reset = 0;
+  int unsigned returned_items = 0;
+  int unsigned valid_handshakes = 0;
+  int unsigned busy_handshakes = 0;
   bit [31:0] prev_wdata; // Biến lưu dữ liệu ghi để phát trễ 1 nhịp chuẩn AHB
   
   function new (virtual ahb_if.AHB_MCB_MP vif, mailbox #(ahb_trans_item) gen2drv);
@@ -31,7 +39,14 @@ class ahb_driver;
     ahb_trans_item xtn;
     forever begin 
       gen2drv.get(xtn);
+      dequeued_items++;
+      if (xtn.Hresetn === 1'b0)
+        dequeued_reset++;
+      else if (xtn.Hresetn === 1'b1 &&
+               (xtn.Htrans === 2'b10 || xtn.Htrans === 2'b11))
+        dequeued_valid++;
       send_to_dut(xtn);
+      returned_items++;
     end 
   endtask 
   
@@ -59,6 +74,7 @@ class ahb_driver;
         
         do @(vif.ahb_drv_cb);
         while (!vif.ahb_drv_cb.Hreadyout);
+        busy_handshakes++;
       end
       
       // Nhịp hiện tại: Lái địa chỉ MỚI, nhưng lái dữ liệu CŨ (prev_wdata)
@@ -73,6 +89,11 @@ class ahb_driver;
       do @(vif.ahb_drv_cb);
       while (!vif.ahb_drv_cb.Hreadyout);
       
+      if (xtn.Htrans === 2'b10 || xtn.Htrans === 2'b11)
+        valid_handshakes++;
+      else if (xtn.Htrans === 2'b01)
+        busy_handshakes++;
+
       // Cất dữ liệu của nhịp này lại để nhịp sau mới đẩy ra Hwdata
       prev_wdata = xtn.Hwdata;
       

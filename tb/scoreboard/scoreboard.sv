@@ -16,6 +16,8 @@ class scoreboard;
 
     int data_verified_count = 0;
     int mismatch_count      = 0;
+    int unsigned mapped_checked_count = 0;
+    int unsigned unmapped_checked_count = 0;
 
     // Independent reference: keyed by the AHB address, written only from
     // completed AHB requests (never from APB memory/PWDATA).
@@ -140,6 +142,7 @@ class scoreboard;
                     sb_apb_cg.sample();
 
                     check_data(ahb_data, apb_data);
+                    mapped_checked_count++;
                 end else begin
                     // Địa chỉ ngoài vùng quản lý -> không có APB transaction, kiểm tra HRESP == 2'b01
                     fifo_ahb.get(ahb_data);
@@ -151,6 +154,7 @@ class scoreboard;
                                  ahb_data.Haddr, ahb_data.Hresp, $time);
                     end
                     data_verified_count++;
+                    unmapped_checked_count++;
                 end
             end
         join_none

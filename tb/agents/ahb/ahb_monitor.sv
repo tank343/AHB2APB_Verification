@@ -4,6 +4,17 @@ class ahb_monitor;
   
   static int outstanding_num = 0;
   static int mon_data_count = 0;
+
+  // R01: count sampled address/data handshakes, not generator requests.
+  int unsigned accepted_count = 0;
+  int unsigned completed_okay = 0;
+  int unsigned completed_error = 0;
+  int unsigned completed_other = 0;
+  int unsigned reset_abort_count = 0;
+  int unsigned reset_events = 0; // initial reset excluded
+  int unsigned discarded_completed_count = 0;
+  int unsigned actual_busy_count = 0;
+  int unsigned max_outstanding = 0;
   
   // ---------------------------------------------------------------
   // Coverage Groups
@@ -106,6 +117,11 @@ class ahb_monitor;
 
               data_xtn.Hresp = vif.ahb_mon_cb.Hresp;
               mon_data_count++;
+              case (data_xtn.Hresp)
+                2'b00: completed_okay++;
+                2'b01: completed_error++;
+                default: completed_other++;
+              endcase
               mon2sb.put(data_xtn);
             end
 
@@ -118,9 +134,14 @@ class ahb_monitor;
               new_addr_xtn.Haddr  = vif.ahb_mon_cb.Haddr;
               new_addr_xtn.Hburst = vif.ahb_mon_cb.Hburst;
               addr_q.push_back(new_addr_xtn);
+              accepted_count++;
+            end else if (vif.ahb_mon_cb.Htrans === 2'b01) begin
+              actual_busy_count++;
             end
 
             outstanding_num = addr_q.size();
+            if (outstanding_num > max_outstanding)
+              max_outstanding = outstanding_num;
           end
         end
 
@@ -130,10 +151,15 @@ class ahb_monitor;
       join_any
       disable monitor_threads;
 
+      // Accepted addresses still pending at sampled reset are aborts.
+      // Completed items removed from the scoreboard mailbox are different.
+      reset_events++;
+      reset_abort_count += addr_q.size();
       addr_q.delete();
       outstanding_num = 0;
       while (mon2sb.num() > 0) begin
-        void'(mon2sb.try_get(dummy_xtn));
+        if (mon2sb.try_get(dummy_xtn))
+          discarded_completed_count++;
       end
 
       wait (vif.ahb_mon_cb.Hresetn === 1'b1);

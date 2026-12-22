@@ -4,6 +4,7 @@ class apb_monitor;
   mailbox #(apb_trans_item) mon2sb;
   
   static int mon_data_count = 0;
+  int unsigned setup_count = 0; // selected APB SETUP cycles sampled before ACCESS
   
   function new(virtual apb_if.APB_SCB_MP vif, mailbox #(apb_trans_item) mon2sb);
     this.vif = vif;
@@ -22,8 +23,15 @@ class apb_monitor;
     xtn = new();
     
     // Wait for APB enable (setup + enable phase complete)
-    do @(vif.apb_mon_cb);
-    while (!(vif.apb_mon_cb.Hresetn === 1'b1 &&
+    do begin
+      @(vif.apb_mon_cb);
+      if (vif.apb_mon_cb.Hresetn === 1'b1 &&
+          vif.apb_mon_cb.Penable === 1'b0 &&
+          (vif.apb_mon_cb.Pselx === 3'b001 ||
+           vif.apb_mon_cb.Pselx === 3'b010 ||
+           vif.apb_mon_cb.Pselx === 3'b100))
+        setup_count++;
+    end while (!(vif.apb_mon_cb.Hresetn === 1'b1 &&
              vif.apb_mon_cb.Penable === 1'b1 &&
              (vif.apb_mon_cb.Pselx != 3'b000)));
     
