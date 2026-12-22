@@ -115,6 +115,10 @@ coverage, provenance, and remaining verification work. The HDL at
 [`4a060b1`](https://github.com/tank343/AHB2APB_Verification/commit/4a060b161bda86c1dc89bacb8b54186bf83ac439)
 is the revision associated with these observed runs.
 
+## Verification specification and coverage closure
+
+Use [VerificationSpecification_Detailed.xlsx](docs/VerificationSpecification_Detailed.xlsx) as the current verification plan: 131 detailed checkpoints, 8 observed baseline tests, 14 proposed test scenarios, a bug/gap register, coverage closure targets, roadmap and future regression run log. `Observed` and `Partial` are not verification sign-off; proposed tests have not yet been implemented or run. Per-test maximum coverage is not merged coverage.
+
 ## How to run
 
 ### Local Synopsys VCS
