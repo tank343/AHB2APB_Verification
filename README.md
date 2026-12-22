@@ -119,7 +119,7 @@ is the revision associated with these observed runs.
 
 Use [VerificationSpecification_Detailed.xlsx](docs/VerificationSpecification_Detailed.xlsx) as the current verification plan: 131 detailed checkpoints, 8 observed baseline tests, 14 proposed test scenarios, a bug/gap register, coverage closure targets, roadmap and future regression run log. `Observed` and `Partial` are not verification sign-off; proposed tests have not yet been implemented or run. Per-test maximum coverage is not merged coverage.
 
-Current implementation step: [R01 transaction diagnostics](docs/coverage_closure_r01.md) (T01–T05 observed PASS in VCS; remaining three tests pending).
+Current implementation step: [R01 transaction diagnostics](docs/coverage_closure_r01.md) (T01–T06 observed PASS in VCS; remaining two tests pending).
 
 ## How to run
 
