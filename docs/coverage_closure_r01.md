@@ -1,6 +1,6 @@
 # Coverage closure step R01 — transaction diagnostics
 
-Status: **implemented; VCS regression pending**. This step adds observation and
+Status: **implemented; 2/8 baseline tests observed PASS in VCS; 6 pending**. This step adds observation and
 accounting only. It does not change RTL, transaction randomization constraints,
 clocking, assertion checks or coverage bins; it does not yet change the overall
 test verdict. See [the detailed verification specification](VerificationSpecification_Detailed.xlsx)
@@ -53,11 +53,11 @@ No change to design.sv, RTL, interfaces, assertions or test classes.
 Use Synopsys VCS with SystemVerilog enabled; keep assertions enabled.
 The first run uses `+define+TEST_NAME=back_to_back_transfer_seq_test`.
 
-Expected T01 counts (not new simulation results): 16 generated items
+T01 acceptance targets: 16 generated items
 (15 valid + 1 final IDLE), 15 driver and monitor accepted transfers,
 15 AHB completions, 15 APB SETUP and ACCESS, 15 mapped checks,
 0 error/abort/pending/BUSY/discarded, and no scoreboard or SVA errors.
-The next run T02 should have 30 valid transfers and 15 readbacks.
+T02 acceptance targets: 32 items (30 valid + 2 IDLE), 30 mapped completions and 15 successful memory readbacks.
 Run T03/T05/T06/T07, then reset-containing T04/T08 to audit aborts,
 BUSY, expected errors and discrepancies. Preserve all TXN lines,
 the scoreboard and memory summaries, assertion messages and coverage.
@@ -65,5 +65,79 @@ the scoreboard and memory summaries, assertion messages and coverage.
 No commercial SystemVerilog simulator is available in the editing environment.
 Static checks compared randomization calls and interface-driving statements
 with the original, checked event control counts, diagnostic argument arity
-and member references. Actual compilation, scheduling and regression remain
-to be checked in VCS. Do not mark R01 Done until simulation evidence is reviewed.
+and member references. T01 and T02 compilation and simulation were observed in the owner's VCS logs.
+Full regression remains pending; do not mark R01 Done until the remaining
+simulation evidence is reviewed.
+
+## Observed R01 regression — 2026-12-22
+
+Source: owner-provided EDA Playground/VCS X-2025.06-SP1 logs after copying
+the six R01 files from [implementation commit f049332](https://github.com/tank343/AHB2APB_Verification/commit/f04933293c2ffa04ad5e460471302113eb5f42f4).
+The five new TXN summary lines confirm the instrumentation executed. Exact
+HDL commit/seed are not printed in the run logs. These are observed results,
+not simulations run by the repository editor.
+
+| Counter / result | T01 back_to_back_transfer_seq_test | T02 back_to_back_write_seq_test |
+|---|---:|---:|
+| Generated items (valid / idle) | 16 (15 / 1) | 32 (30 / 2) |
+| Driver dequeued / returned | 16 / 16 | 32 / 32 |
+| Driver valid handshake | 15 | 30 |
+| AHB accepted / completed | 15 / 15 | 30 / 30 |
+| AHB OKAY / ERROR / other | 15 / 0 / 0 | 30 / 0 / 0 |
+| AHB abort / pending / discarded completed | 0 / 0 / 0 | 0 / 0 / 0 |
+| Reset commands / post-initial reset events | 0 / 0 | 0 / 0 |
+| BUSY requested / actual | 0 / 0 | 0 / 0 |
+| Maximum outstanding | 1 | 1 |
+| APB SETUP / ACCESS | 15 / 15 | 30 / 30 |
+| Mapped / unmapped checked | 15 / 0 | 30 / 0 |
+| AHB/APB/generator mailbox sizes | 0 / 0 / 0 | 0 / 0 / 0 |
+| WRITE / READ | 8 / 7 | 15 / 15 |
+| Successful memory readbacks | 0 (not targeted) | 15 |
+| Scoreboard mismatches / reference failures | 0 / 0 | 0 / 0 |
+| Simulation time (as reported) | 1430 | 2550 |
+| Observed assertion failures | 0 | 0 |
+| Verdict and accounting review | PASS | PASS |
+
+### Functional coverage (unchanged vs memory-model baseline)
+
+| Covergroup | T01 | T02 |
+|---|---:|---:|
+| SB_AHB_CG | 80.00% | 70.00% |
+| SB_APB_CG | 91.67% | 83.33% |
+| MON_AHB_CG | 45.45% | 45.45% |
+| MON_AHB_RST_CG | 16.67% | 16.67% |
+| MON_AHB_HREADY_CG | 66.67% | 66.67% |
+
+Both tests completed normally with no reported scoreboard/reference mismatch
+or assertion failure. Six known SVA-SVFDWEC warnings remain in each log.
+R01 does not change the coverage model, so unchanged coverage and timing are
+expected. Per-test coverage is not merged coverage. T03–T08: **pending**.
+
+### Why the instrumentation matters (project/interview notes)
+
+Before R01, SCOREBOARD PASS only established checks for pairs actually
+consumed (subject to any directed count expectations). R01 adds independently
+located diagnostic counters spanning generator, driver, AHB bus monitor,
+APB monitor and scoreboard. The following are **hypothetical fault examples**,
+not injected-fault simulation results:
+
+- Generator enqueues 16 items, driver dequeues only 15: suspect an unconsumed
+  or missing item, or premature end of test.
+- Driver reports 15 valid handshakes, AHB monitor accepts 14: investigate
+  driver/bus/monitor handshake discrepancy.
+- AHB accepts 15 but only 14 complete with 1 pending: simulation has an
+  outstanding data phase.
+- AHB completes 15 mapped transfers but APB observes 16 ACCESS cycles:
+  investigate extra APB transfer, capture error, or duplication.
+- SETUP count differs from ACCESS count in a non-reset fixed-latency run:
+  investigate incomplete or extra phases; use protocol assertions to check
+  individual SETUP-to-ACCESS ordering.
+- AHB/APB observe 15 mapped transactions but scoreboard checks only 14:
+  investigate unmatched entries or insufficient end-of-test drain.
+
+Counters alone cannot prove unique matching, catch equally offsetting loss
+and duplication, or prove reset ordering. R01 is diagnostic only; the final
+verdict is not yet gated by these counters. R02/R03 will add independent
+matching/ledger and R04 will handle reset epoch and commit/abort classification;
+R05 will unify verdict. R01 status remains in progress until all eight
+tests are reviewed.
