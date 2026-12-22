@@ -1,6 +1,6 @@
 # Coverage closure step R01 — transaction diagnostics
 
-Status: **implemented; 2/8 baseline tests observed PASS in VCS; 6 pending**. This step adds observation and
+Status: **implemented; 3/8 baseline tests observed PASS in VCS; 5 pending**. This step adds observation and
 accounting only. It does not change RTL, transaction randomization constraints,
 clocking, assertion checks or coverage bins; it does not yet change the overall
 test verdict. See [the detailed verification specification](VerificationSpecification_Detailed.xlsx)
@@ -65,7 +65,7 @@ the scoreboard and memory summaries, assertion messages and coverage.
 No commercial SystemVerilog simulator is available in the editing environment.
 Static checks compared randomization calls and interface-driving statements
 with the original, checked event control counts, diagnostic argument arity
-and member references. T01 and T02 compilation and simulation were observed in the owner's VCS logs.
+and member references. T01–T03 compilation and simulation were observed in the owner's VCS logs.
 Full regression remains pending; do not mark R01 Done until the remaining
 simulation evidence is reviewed.
 
@@ -77,41 +77,51 @@ The five new TXN summary lines confirm the instrumentation executed. Exact
 HDL commit/seed are not printed in the run logs. These are observed results,
 not simulations run by the repository editor.
 
-| Counter / result | T01 back_to_back_transfer_seq_test | T02 back_to_back_write_seq_test |
-|---|---:|---:|
-| Generated items (valid / idle) | 16 (15 / 1) | 32 (30 / 2) |
-| Driver dequeued / returned | 16 / 16 | 32 / 32 |
-| Driver valid handshake | 15 | 30 |
-| AHB accepted / completed | 15 / 15 | 30 / 30 |
-| AHB OKAY / ERROR / other | 15 / 0 / 0 | 30 / 0 / 0 |
-| AHB abort / pending / discarded completed | 0 / 0 / 0 | 0 / 0 / 0 |
-| Reset commands / post-initial reset events | 0 / 0 | 0 / 0 |
-| BUSY requested / actual | 0 / 0 | 0 / 0 |
-| Maximum outstanding | 1 | 1 |
-| APB SETUP / ACCESS | 15 / 15 | 30 / 30 |
-| Mapped / unmapped checked | 15 / 0 | 30 / 0 |
-| AHB/APB/generator mailbox sizes | 0 / 0 / 0 | 0 / 0 / 0 |
-| WRITE / READ | 8 / 7 | 15 / 15 |
-| Successful memory readbacks | 0 (not targeted) | 15 |
-| Scoreboard mismatches / reference failures | 0 / 0 | 0 / 0 |
-| Simulation time (as reported) | 1430 | 2550 |
-| Observed assertion failures | 0 | 0 |
-| Verdict and accounting review | PASS | PASS |
+| Counter / result | T01 back_to_back_transfer_seq_test | T02 back_to_back_write_seq_test | T03 normal_burst_seq_test |
+|---|---:|---:|---:|
+| Generated items (valid / idle) | 16 (15 / 1) | 32 (30 / 2) | 168 (148 / 20) |
+| Driver dequeued / returned | 16 / 16 | 32 / 32 | 168 / 168 |
+| Driver valid handshake | 15 | 30 | 148 |
+| AHB accepted / completed | 15 / 15 | 30 / 30 | 148 / 148 |
+| AHB OKAY / ERROR / other | 15 / 0 / 0 | 30 / 0 / 0 | 148 / 0 / 0 |
+| AHB abort / pending / discarded completed | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| Reset commands / post-initial reset events | 0 / 0 | 0 / 0 | 0 / 0 |
+| BUSY requested / actual | 0 / 0 | 0 / 0 | 0 / 0 |
+| Maximum outstanding | 1 | 1 | 1 |
+| APB SETUP / ACCESS | 15 / 15 | 30 / 30 | 148 / 148 |
+| Mapped / unmapped checked | 15 / 0 | 30 / 0 | 148 / 0 |
+| AHB/APB/generator mailbox sizes | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| WRITE / READ | 8 / 7 | 15 / 15 | 60 / 88 |
+| Successful memory readbacks | 0 (not targeted) | 15 | 0 (not targeted) |
+| Scoreboard mismatches / reference failures | 0 / 0 | 0 / 0 | 0 / 0 |
+| Simulation time (as reported) | 1430 | 2550 | 11410 |
+| Observed assertion failures | 0 | 0 | 0 |
+| Verdict and accounting review | PASS | PASS | PASS |
 
 ### Functional coverage (unchanged vs memory-model baseline)
 
-| Covergroup | T01 | T02 |
-|---|---:|---:|
-| SB_AHB_CG | 80.00% | 70.00% |
-| SB_APB_CG | 91.67% | 83.33% |
-| MON_AHB_CG | 45.45% | 45.45% |
-| MON_AHB_RST_CG | 16.67% | 16.67% |
-| MON_AHB_HREADY_CG | 66.67% | 66.67% |
+| Covergroup | T01 | T02 | T03 |
+|---|---:|---:|---:|
+| SB_AHB_CG | 80.00% | 70.00% | 90.00% |
+| SB_APB_CG | 91.67% | 83.33% | 91.67% |
+| MON_AHB_CG | 45.45% | 45.45% | 68.18% |
+| MON_AHB_RST_CG | 16.67% | 16.67% | 25.00% |
+| MON_AHB_HREADY_CG | 66.67% | 66.67% | 83.33% |
 
-Both tests completed normally with no reported scoreboard/reference mismatch
+All three tests completed normally with no reported scoreboard/reference mismatch
 or assertion failure. Six known SVA-SVFDWEC warnings remain in each log.
 R01 does not change the coverage model, so unchanged coverage and timing are
-expected. Per-test coverage is not merged coverage. T03–T08: **pending**.
+expected. Per-test coverage is not merged coverage. T04–T08: **pending**.
+
+### T03 beat accounting
+
+The T03 owner log shows 20 generated burst sequences: SINGLE ×3 (3 beats),
+INCR ×2 (3 + 6 = 9 beats), WRAP4 ×3 (12), INCR4 ×3 (12), WRAP8 ×2 (16),
+INCR8 ×2 (16), WRAP16 ×3 (48), INCR16 ×2 (32). Total: 148 valid beats
+and 20 IDLE items = 168 generated items. All eight HBURST encodings were
+stimulated in this run. Counts reconcile with the AHB and APB monitors and
+scoreboard. This is not a proof of every burst's address calculations or
+all cross coverage bins; the report records count evidence only.
 
 ### Why the instrumentation matters (project/interview notes)
 
