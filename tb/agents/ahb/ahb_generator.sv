@@ -7,6 +7,8 @@
 class ahb_generator;
 
   mailbox #(ahb_trans_item) gen2drv;
+  mailbox #(ahb_expected_beat_t) gen2sb;
+  int unsigned expected_published = 0;
 
   // R01: generator-side accounting (one count per enqueued item).
   int unsigned generated_items = 0;
@@ -18,12 +20,31 @@ class ahb_generator;
   int unsigned requested_busy_cycles = 0;
 
   // Constructor
-  function new(mailbox #(ahb_trans_item) gen2drv);
+  function new(mailbox #(ahb_trans_item) gen2drv,
+               mailbox #(ahb_expected_beat_t) gen2sb);
     this.gen2drv = gen2drv;
+    this.gen2sb  = gen2sb;
   endfunction 
 
   // Helper task to push items to mailbox directly
   task send_item (ahb_trans_item tr_item);
+    ahb_expected_beat_t expected_beat;
+
+    // Snapshot intent BEFORE the driver can dequeue/mutate the class object.
+    // Only actual transfer requests participate; IDLE, BUSY and reset commands
+    // do not have an address/data lifecycle. This mailbox is unbounded.
+    if (tr_item.Hresetn === 1'b1 &&
+        (tr_item.Htrans === 2'b10 || tr_item.Htrans === 2'b11)) begin
+      expected_published++;
+      expected_beat.seq_id = expected_published;
+      expected_beat.addr   = tr_item.Haddr;
+      expected_beat.wdata  = tr_item.Hwdata;
+      expected_beat.write  = tr_item.Hwrite;
+      expected_beat.trans  = tr_item.Htrans;
+      expected_beat.burst  = tr_item.Hburst;
+      gen2sb.put(expected_beat);
+    end
+
     gen2drv.put(tr_item);
     generated_items++;
     if (tr_item.Hresetn === 1'b0) begin

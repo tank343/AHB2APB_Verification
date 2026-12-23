@@ -6,6 +6,25 @@ class scoreboard;
 
     mailbox #(ahb_trans_item) fifo_ahb;
     mailbox #(apb_trans_item) fifo_apb;
+    mailbox #(ahb_expected_beat_t) fifo_expected;
+    mailbox #(ahb_observation_t) fifo_observed;
+
+    // R02: ordered generator intent matched at AHB address acceptance. Keep
+    // the record until the independently observed completion or reset abort.
+    // obs_id is assigned by the monitor, not a DUT signal or generator tag.
+    ahb_expected_beat_t r02_inflight [int unsigned];
+    int unsigned r02_accepted = 0;
+    int unsigned r02_completed = 0;
+    int unsigned r02_aborted = 0;
+    int unsigned r02_addr_checked = 0;
+    int unsigned r02_write_checked = 0;
+    int unsigned r02_resp_checked = 0;
+    int unsigned r02_addr_mismatch = 0;
+    int unsigned r02_write_mismatch = 0;
+    int unsigned r02_resp_mismatch = 0;
+    int unsigned r02_unexpected_accept = 0;
+    int unsigned r02_orphan_terminal = 0;
+    int unsigned r02_event_error = 0;
 
     ahb_trans_item ahb_data;
     apb_trans_item apb_data;
@@ -93,10 +112,14 @@ class scoreboard;
     // ---------------------------------------------------------------
     function new(mailbox #(ahb_trans_item) fifo_ahb,
                  mailbox #(apb_trans_item) fifo_apb,
-                 virtual ahb_if.AHB_SCB_MP reset_vif);
+                 virtual ahb_if.AHB_SCB_MP reset_vif,
+                 mailbox #(ahb_expected_beat_t) fifo_expected,
+                 mailbox #(ahb_observation_t) fifo_observed);
         this.fifo_ahb = fifo_ahb;
         this.fifo_apb = fifo_apb;
         this.reset_vif = reset_vif;
+        this.fifo_expected = fifo_expected;
+        this.fifo_observed = fifo_observed;
         ahb_cov_data  = new();
         apb_cov_data  = new();
         sb_ahb_cg     = new();
@@ -108,6 +131,7 @@ class scoreboard;
     // ---------------------------------------------------------------
     task run();
         fork
+            run_r02();
             // Same reset policy as the APB model, but separate storage.
             forever begin
                 @(reset_vif.ahb_mon_cb);
@@ -158,6 +182,159 @@ class scoreboard;
                 end
             end
         join_none
+    endtask
+
+    // ---------------------------------------------------------------
+    // R02 independent intent ledger (separate from legacy APB pairing)
+    // ---------------------------------------------------------------
+    function automatic logic [1:0] r02_expected_resp(input logic [31:0] addr);
+        if (addr >= 32'h8000_0000 && addr <= 32'h8BFF_FFFF)
+            return 2'b00;
+        return 2'b01;
+    endfunction
+
+    task run_r02();
+        ahb_observation_t obs;
+        ahb_expected_beat_t expected_beat;
+        logic [1:0] expected_resp;
+        forever begin
+            fifo_observed.get(obs);
+            case (obs.kind)
+                R02_ADDR_ACCEPT: begin
+                    r02_accepted++;
+                    // Observed IDs must increase at accepted addresses.
+                    if (obs.obs_id !== r02_accepted ||
+                        r02_inflight.exists(obs.obs_id)) begin
+                        r02_event_error++;
+                        $display("[R02_EVENT_MISMATCH] invalid accept obs_id=%0d count=%0d @%0t",
+                                 obs.obs_id, r02_accepted, $time);
+                    end else if (!fifo_expected.try_get(expected_beat)) begin
+                        // Expected records are published before bus driving.
+                        // Never block waiting for a later expected beat.
+                        r02_unexpected_accept++;
+                        $display("[R02_UNEXPECTED_ACCEPT] obs_id=%0d addr=%08h @%0t",
+                                 obs.obs_id, obs.addr, $time);
+                    end else begin
+                        r02_addr_checked++;
+                        r02_inflight[obs.obs_id] = expected_beat;
+                        if ($isunknown({expected_beat.addr, expected_beat.write,
+                                        expected_beat.trans, expected_beat.burst,
+                                        obs.addr, obs.write, obs.trans, obs.burst}) ||
+                            expected_beat.seq_id !== obs.obs_id ||
+                            expected_beat.addr   !== obs.addr ||
+                            expected_beat.write  !== obs.write ||
+                            expected_beat.trans  !== obs.trans ||
+                            expected_beat.burst  !== obs.burst) begin
+                            r02_addr_mismatch++;
+                            $display("[R02_ADDR_MISMATCH] exp_id=%0d obs_id=%0d addr exp=%08h act=%08h HWRITE exp=%b act=%b HTRANS exp=%b act=%b HBURST exp=%b act=%b @%0t",
+                                     expected_beat.seq_id, obs.obs_id,
+                                     expected_beat.addr, obs.addr,
+                                     expected_beat.write, obs.write,
+                                     expected_beat.trans, obs.trans,
+                                     expected_beat.burst, obs.burst, $time);
+                        end
+                    end
+                end
+
+                R02_DATA_COMPLETE: begin
+                    r02_completed++;
+                    if (!r02_inflight.exists(obs.obs_id)) begin
+                        r02_orphan_terminal++;
+                        $display("[R02_ORPHAN_COMPLETE] obs_id=%0d @%0t",
+                                 obs.obs_id, $time);
+                    end else begin
+                        expected_beat = r02_inflight[obs.obs_id];
+                        expected_resp = r02_expected_resp(expected_beat.addr);
+                        r02_resp_checked++;
+                        if (obs.resp !== expected_resp) begin
+                            r02_resp_mismatch++;
+                            $display("[R02_RESP_MISMATCH] exp_id=%0d addr=%08h exp=%b act=%b @%0t",
+                                     expected_beat.seq_id, expected_beat.addr,
+                                     expected_resp, obs.resp, $time);
+                        end
+
+                        // Check the actual data phase of a successful mapped
+                        // WRITE. READ data remains checked by reference_memory;
+                        // ERROR/aborted beats do not commit a successful WRITE.
+                        if (expected_beat.write === 1'b1 &&
+                            expected_resp === 2'b00 && obs.resp === 2'b00 &&
+                            obs.write === 1'b1) begin
+                            r02_write_checked++;
+                            if ($isunknown({expected_beat.wdata, obs.wdata}) ||
+                                expected_beat.wdata !== obs.wdata) begin
+                                r02_write_mismatch++;
+                                $display("[R02_WDATA_MISMATCH] exp_id=%0d addr=%08h exp=%08h act=%08h @%0t",
+                                         expected_beat.seq_id, expected_beat.addr,
+                                         expected_beat.wdata, obs.wdata, $time);
+                            end
+                        end
+                        r02_inflight.delete(obs.obs_id);
+                    end
+                end
+
+                R02_RESET_ABORT: begin
+                    r02_aborted++;
+                    if (!r02_inflight.exists(obs.obs_id)) begin
+                        r02_orphan_terminal++;
+                        $display("[R02_ORPHAN_ABORT] obs_id=%0d @%0t",
+                                 obs.obs_id, $time);
+                    end else begin
+                        expected_beat = r02_inflight[obs.obs_id];
+                        $display("[R02_ABORT] exp_id=%0d obs_id=%0d addr=%08h @%0t",
+                                 expected_beat.seq_id, obs.obs_id,
+                                 expected_beat.addr, $time);
+                        r02_inflight.delete(obs.obs_id);
+                    end
+                end
+
+                default: begin
+                    r02_event_error++;
+                    $display("[R02_EVENT_MISMATCH] unknown kind=%b @%0t", obs.kind, $time);
+                end
+            endcase
+        end
+    endtask
+
+    task report_r02(input int unsigned generated_valid,
+                    input int unsigned published,
+                    input int unsigned mon_accepted,
+                    input int unsigned mon_completed,
+                    input int unsigned mon_aborted,
+                    output bit r02_ok);
+        bit counts_ok;
+        counts_ok = (generated_valid > 0 &&
+                     published == generated_valid &&
+                     r02_addr_checked == published &&
+                     r02_accepted == published &&
+                     r02_accepted == mon_accepted &&
+                     r02_completed == mon_completed &&
+                     r02_aborted == mon_aborted &&
+                     r02_accepted == r02_completed + r02_aborted &&
+                     r02_resp_checked == r02_completed &&
+                     fifo_expected.num() == 0 &&
+                     fifo_observed.num() == 0 &&
+                     r02_inflight.num() == 0);
+
+        $display("[R02_LEDGER] expected=%0d accepted=%0d completed=%0d aborted=%0d expected_fifo=%0d event_fifo=%0d inflight=%0d",
+                 published, r02_accepted, r02_completed, r02_aborted,
+                 fifo_expected.num(), fifo_observed.num(), r02_inflight.num());
+        $display("[R02_CHECK] addr_checked=%0d write_checked=%0d resp_checked=%0d addr_mismatch=%0d write_mismatch=%0d resp_mismatch=%0d unexpected_accept=%0d orphan_terminal=%0d event_error=%0d",
+                 r02_addr_checked, r02_write_checked, r02_resp_checked,
+                 r02_addr_mismatch, r02_write_mismatch, r02_resp_mismatch,
+                 r02_unexpected_accept, r02_orphan_terminal, r02_event_error);
+
+        if (!counts_ok)
+            $display("[R02_COUNT_MISMATCH] generated=%0d published=%0d monitor accepted=%0d completed=%0d aborted=%0d",
+                     generated_valid, published, mon_accepted, mon_completed, mon_aborted);
+
+        r02_ok = counts_ok && r02_addr_mismatch == 0 &&
+                 r02_write_mismatch == 0 && r02_resp_mismatch == 0 &&
+                 r02_unexpected_accept == 0 && r02_orphan_terminal == 0 &&
+                 r02_event_error == 0;
+        if (r02_ok)
+            $display("[R02_RESULT] PASS");
+        else
+            $display("[R02_RESULT] FAIL");
     endtask
 
     // ---------------------------------------------------------------
@@ -265,7 +442,7 @@ class scoreboard;
     // ---------------------------------------------------------------
     // report — prints final summary
     // ---------------------------------------------------------------
-    task report();
+    task report(input bit r02_ok);
         bit count_error;
         count_error = 0;
         if (expected_total >= 0 && data_verified_count != expected_total) begin
@@ -282,7 +459,7 @@ class scoreboard;
                  data_verified_count, data_verified_count - mismatch_count, mismatch_count);
         $display("SB_MEMORY_SUMMARY: reads=%0d, readbacks=%0d, reference_fail=%0d",
                  reference_reads, readback_count, reference_mismatch_count);
-        if (mismatch_count == 0 && data_verified_count > 0 && !count_error)
+        if (mismatch_count == 0 && data_verified_count > 0 && !count_error && r02_ok)
             $display("TEST PASSED");
         else
             $display("TEST FAILED!!!");

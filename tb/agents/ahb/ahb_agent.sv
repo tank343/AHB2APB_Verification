@@ -12,16 +12,18 @@ class ahb_agent;
 
   function new(virtual ahb_if.AHB_MCB_MP drv_vif,
                virtual ahb_if.AHB_SCB_MP mon_vif,
-               mailbox #(ahb_trans_item) mon2sb);
+               mailbox #(ahb_trans_item) mon2sb,
+               mailbox #(ahb_expected_beat_t) gen2sb,
+               mailbox #(ahb_observation_t) obs2sb);
     this.drv_vif = drv_vif;
     this.mon_vif = mon_vif;
     this.mon2sb  = mon2sb;
 
     gen2drv = new(1); // depth-1 mailbox (handshake-style)
 
-    gen = new(gen2drv);
+    gen = new(gen2drv, gen2sb);
     drv = new(drv_vif, gen2drv);
-    mon = new(mon_vif, mon2sb);
+    mon = new(mon_vif, mon2sb, obs2sb);
   endfunction
 
   task start();

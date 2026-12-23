@@ -1,3 +1,29 @@
+// R02: value snapshots, not class handles. A mailbox copies each packed record.
+// The generator's intended beat and the monitor's observations are independent.
+typedef struct packed {
+  logic [31:0] seq_id;
+  logic [31:0] addr;
+  logic [31:0] wdata;
+  logic        write;
+  logic [1:0]  trans;
+  logic [2:0]  burst;
+} ahb_expected_beat_t;
+
+typedef enum logic [1:0] {
+  R02_ADDR_ACCEPT, R02_DATA_COMPLETE, R02_RESET_ABORT
+} ahb_observation_kind_t;
+
+typedef struct packed {
+  ahb_observation_kind_t kind;
+  logic [31:0] obs_id;
+  logic [31:0] addr;
+  logic [31:0] wdata;
+  logic        write;
+  logic [1:0]  trans;
+  logic [2:0]  burst;
+  logic [1:0]  resp;
+} ahb_observation_t;
+
 class ahb_trans_item;
   rand logic        Hwrite;
   rand logic [1:0]  Htrans;
@@ -14,6 +40,8 @@ class ahb_trans_item;
   rand bit          error_injection;  
   	   logic [1:0]  Hresp;     
        logic        Hreadyout;
+  // Assigned by the monitor at an actual ready-edge; not randomized or driven.
+  int unsigned observed_id = 0;
   
   // CONSTRAINTS
   

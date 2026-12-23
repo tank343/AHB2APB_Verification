@@ -12,6 +12,12 @@ class ahb_driver;
   int unsigned returned_items = 0;
   int unsigned valid_handshakes = 0;
   int unsigned busy_handshakes = 0;
+`ifdef R02_FAULT_ADDR
+  bit r02_addr_fault_done = 0;
+`endif
+`ifdef R02_FAULT_WDATA
+  bit r02_wdata_fault_done = 0;
+`endif
   bit [31:0] prev_wdata; // Biến lưu dữ liệu ghi để phát trễ 1 nhịp chuẩn AHB
   
   function new (virtual ahb_if.AHB_MCB_MP vif, mailbox #(ahb_trans_item) gen2drv);
@@ -51,6 +57,7 @@ class ahb_driver;
   endtask 
   
   task send_to_dut(ahb_trans_item xtn);
+    logic [31:0] addr_to_drive;
     if (xtn.Hresetn == 1'b0) begin 
       $display("[AHB_DRV] Asserting Reset transaction! Hresetn = 0 at %0t", $time);
       vif.ahb_drv_cb.Hresetn  <= 1'b0;
@@ -77,10 +84,22 @@ class ahb_driver;
         busy_handshakes++;
       end
       
+      // Optional negative test: corrupt the first valid WRITE address only.
+      // The generator snapshot and original object are not altered.
+      addr_to_drive = xtn.Haddr;
+`ifdef R02_FAULT_ADDR
+      if (!r02_addr_fault_done && xtn.Hwrite === 1'b1 &&
+          (xtn.Htrans === 2'b10 || xtn.Htrans === 2'b11)) begin
+        addr_to_drive = xtn.Haddr ^ 32'h0000_0004;
+        r02_addr_fault_done = 1;
+        $display("[R02_MUTATION] ADDR original=%08h driven=%08h @%0t",
+                 xtn.Haddr, addr_to_drive, $time);
+      end
+`endif
       // Nhịp hiện tại: Lái địa chỉ MỚI, nhưng lái dữ liệu CŨ (prev_wdata)
       vif.ahb_drv_cb.Hwrite   <= xtn.Hwrite;
       vif.ahb_drv_cb.Htrans   <= xtn.Htrans;
-      vif.ahb_drv_cb.Haddr    <= xtn.Haddr;
+      vif.ahb_drv_cb.Haddr    <= addr_to_drive;
       vif.ahb_drv_cb.Hburst   <= xtn.Hburst;
       vif.ahb_drv_cb.Hreadyin <= 1'b1;
       vif.ahb_drv_cb.Hwdata   <= prev_wdata;
@@ -96,6 +115,16 @@ class ahb_driver;
 
       // Cất dữ liệu của nhịp này lại để nhịp sau mới đẩy ra Hwdata
       prev_wdata = xtn.Hwdata;
+`ifdef R02_FAULT_WDATA
+      // Mutate the first valid WRITE's following data phase (not its address).
+      if (!r02_wdata_fault_done && xtn.Hwrite === 1'b1 &&
+          (xtn.Htrans === 2'b10 || xtn.Htrans === 2'b11)) begin
+        prev_wdata = xtn.Hwdata ^ 32'h0000_0001;
+        r02_wdata_fault_done = 1;
+        $display("[R02_MUTATION] WDATA original=%08h driven=%08h @%0t",
+                 xtn.Hwdata, prev_wdata, $time);
+      end
+`endif
       
       if(outstanding_num == 0) begin 
         if(xtn.Htrans == 2'b10 || xtn.Htrans == 2'b11) 

@@ -8,7 +8,7 @@ An AMBA AHB to APB bridge (Verilog) with a class-based SystemVerilog verificatio
 
 - **AHB agent:** the generator creates transactions, the driver puts them on the bus, and the monitor samples the bus and collects coverage.
 - **APB agent:** the driver models stateful APB memory (commits writes and returns read data), and the monitor captures APB transfers.
-- **Scoreboard:** compares AHB and APB transactions (address, data, direction, `PSELx`, `HRESP`), checks reads with independent reference memory, and collects coverage.
+- **Scoreboard:** independently compares generator intent to accepted/completed AHB beats (R02), compares AHB and APB transactions (address, data, direction, `PSELx`, `HRESP`), checks reads with independent reference memory, and collects coverage.
 - **Assertions:** AHB, APB and cross-protocol checks, attached to the DUT with `bind`.
 
 ## Address map
@@ -119,7 +119,9 @@ is the revision associated with these observed runs.
 
 Use [VerificationSpecification_Detailed.xlsx](docs/VerificationSpecification_Detailed.xlsx) as the current verification plan: 131 detailed checkpoints, 8 observed baseline tests, 14 proposed test scenarios, a bug/gap register, coverage closure targets, roadmap and future regression run log. `Observed` and `Partial` are not verification sign-off; proposed tests have not yet been implemented or run. Per-test maximum coverage is not merged coverage.
 
-Current implementation step: [R01 transaction diagnostics](docs/coverage_closure_r01.md) (T01–T08 observed PASS in VCS; baseline diagnostic target complete, R02–R05 checker closure pending).
+[R01 transaction diagnostics](docs/coverage_closure_r01.md): T01–T08 observed PASS in VCS; baseline diagnostic target complete.
+
+Current implementation step: [R02 immutable expected-item ledger](docs/coverage_closure_r02.md). The code is implemented; VCS compilation, eight-test regression and directed fault-injection validation are pending. R03–R05 remain open.
 
 ## How to run
 
@@ -160,13 +162,14 @@ The waveform is written to `AHB_APB_Bridge_dump.vcd`.
 Do not rely on `TEST PASSED` alone. Also check that:
 
 - `total` in `AHB2APB_BRIDGE_SCB_SUMMARY` is greater than 0.
+- `[R02_RESULT] PASS` is printed and the expected/event queues and ledger are empty.
 - The log has no `[SVA ...]` errors (assertion failures do not affect `TEST PASSED`).
 - The summary is printed. `[SB] Timeout` means the simulation stopped early.
 
 ## Known limitations
 
 - Only fixed-latency 32-bit APB transfers are supported; APB3 wait states and peripheral errors are not modeled.
-- The memory checker tracks completed AHB writes. Independent stimulus-to-bus accounting, reset epoch/abort synchronization, and APB writes completed immediately before AHB abort still need dedicated checks.
+- The memory checker tracks completed AHB writes. The new R02 ledger covers generator-to-AHB beat matching; per-beat APB ownership (R03), reset epoch/abort synchronization and APB writes completed immediately before AHB abort (R04) still need dedicated checks.
 - The scoreboard does not yet include assertion failures in its final verdict.
 - See the [baseline backlog](docs/regression_baseline.md#known-limitations-and-improvement-backlog) for the prioritized checker and coverage improvements.
 

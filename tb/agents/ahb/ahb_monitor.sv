@@ -1,6 +1,7 @@
 class ahb_monitor;
   virtual ahb_if.AHB_SCB_MP vif;
   mailbox #(ahb_trans_item) mon2sb;
+  mailbox #(ahb_observation_t) obs2sb;
   
   static int outstanding_num = 0;
   static int mon_data_count = 0;
@@ -73,9 +74,11 @@ class ahb_monitor;
     CROSS_HRESP_HREADY: cross HRESP_CP, HREADY_CP;
   endgroup
  
-  function new(virtual ahb_if.AHB_SCB_MP vif, mailbox #(ahb_trans_item) mon2sb);
+  function new(virtual ahb_if.AHB_SCB_MP vif, mailbox #(ahb_trans_item) mon2sb,
+               mailbox #(ahb_observation_t) obs2sb);
     this.vif          = vif;
     this.mon2sb       = mon2sb;
+    this.obs2sb       = obs2sb;
     mon_ahb_cg        = new();
     mon_ahb_rst_cg    = new();
     mon_ahb_hready_cg = new();
@@ -90,6 +93,22 @@ class ahb_monitor;
     join_none 
   endtask
  
+  // Publish a frozen observation at each lifecycle transition. This mailbox
+  // is independent of mon2sb and is never flushed on reset.
+  task publish_observation(input ahb_observation_kind_t kind,
+                           input ahb_trans_item xtn);
+    ahb_observation_t obs;
+    obs.kind   = kind;
+    obs.obs_id = xtn.observed_id;
+    obs.addr   = xtn.Haddr;
+    obs.wdata  = xtn.Hwdata;
+    obs.write  = xtn.Hwrite;
+    obs.trans  = xtn.Htrans;
+    obs.burst  = xtn.Hburst;
+    obs.resp   = xtn.Hresp;
+    obs2sb.put(obs);
+  endtask
+
   task collect_data();
     ahb_trans_item dummy_xtn;
     ahb_trans_item addr_q[$];
@@ -122,6 +141,7 @@ class ahb_monitor;
                 2'b01: completed_error++;
                 default: completed_other++;
               endcase
+              publish_observation(R02_DATA_COMPLETE, data_xtn);
               mon2sb.put(data_xtn);
             end
 
@@ -133,8 +153,10 @@ class ahb_monitor;
               new_addr_xtn.Hwrite = vif.ahb_mon_cb.Hwrite;
               new_addr_xtn.Haddr  = vif.ahb_mon_cb.Haddr;
               new_addr_xtn.Hburst = vif.ahb_mon_cb.Hburst;
-              addr_q.push_back(new_addr_xtn);
               accepted_count++;
+              new_addr_xtn.observed_id = accepted_count;
+              addr_q.push_back(new_addr_xtn);
+              publish_observation(R02_ADDR_ACCEPT, new_addr_xtn);
             end else if (vif.ahb_mon_cb.Htrans === 2'b01) begin
               actual_busy_count++;
             end
@@ -155,6 +177,9 @@ class ahb_monitor;
       // Completed items removed from the scoreboard mailbox are different.
       reset_events++;
       reset_abort_count += addr_q.size();
+      // Preserve the identity of accepted-but-aborted AHB beats for R02.
+      foreach (addr_q[i])
+        publish_observation(R02_RESET_ABORT, addr_q[i]);
       addr_q.delete();
       outstanding_num = 0;
       while (mon2sb.num() > 0) begin
