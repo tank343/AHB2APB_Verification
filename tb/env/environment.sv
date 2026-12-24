@@ -67,6 +67,7 @@ class environment;
         $display("[TXN_CHECK] mapped_checked=%0d unmapped_checked=%0d ahb_mailbox=%0d apb_mailbox=%0d gen_mailbox=%0d",
                  sb.mapped_checked_count, sb.unmapped_checked_count,
                  ahb_mon2sb.num(), apb_mon2sb.num(), ahb_agt.gen2drv.num());
+        ahb_agt.gen.report_stimulus();
         sb.report_r02(ahb_agt.gen.generated_valid, ahb_agt.gen.expected_published,
                       ahb_agt.mon.accepted_count, ahb_agt.mon.mon_data_count,
                       ahb_agt.mon.reset_abort_count, r02_ok);

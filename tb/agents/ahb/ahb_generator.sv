@@ -19,12 +19,79 @@ class ahb_generator;
   int unsigned generated_other = 0;
   int unsigned requested_busy_cycles = 0;
 
+  // R08 stimulus diagnostics (intent, NOT observed functional coverage).
+  int unsigned r08_wdata_low = 0;
+  int unsigned r08_wdata_high = 0;
+  int unsigned r08_reads = 0;
+  int unsigned r08_slave0 = 0;
+  int unsigned r08_slave1 = 0;
+  int unsigned r08_slave2 = 0;
+  int unsigned r08_unmapped_low = 0;
+  int unsigned r08_unmapped_high = 0;
+  int unsigned r08_busy_eligible = 0;
+  int unsigned r08_busy_selected = 0;
+  int unsigned r08_busy_len [0:10] = '{default:0};
+  int unsigned r08_burst_starts [0:7] = '{default:0};
+
   // Constructor
   function new(mailbox #(ahb_trans_item) gen2drv,
                mailbox #(ahb_expected_beat_t) gen2sb);
     this.gen2drv = gen2drv;
     this.gen2sb  = gen2sb;
   endfunction 
+
+  // Sample only valid intended beats, before publishing the R02 snapshot.
+  function void count_stimulus(ahb_trans_item item);
+    if (item.Hwrite === 1'b1) begin
+      if (item.Hwdata <= 32'h0000_FFFF)
+        r08_wdata_low++;
+      else if (item.Hwdata >= 32'h0001_0000)
+        r08_wdata_high++;
+    end else if (item.Hwrite === 1'b0)
+      r08_reads++;
+
+    if (item.Haddr < 32'h8000_0000)
+      r08_unmapped_low++;
+    else if (item.Haddr < 32'h8400_0000)
+      r08_slave0++;
+    else if (item.Haddr < 32'h8800_0000)
+      r08_slave1++;
+    else if (item.Haddr < 32'h8C00_0000)
+      r08_slave2++;
+    else if (item.Haddr >= 32'h8C00_0000)
+      r08_unmapped_high++;
+
+    if (item.Htrans === 2'b10)
+      r08_burst_starts[item.Hburst]++;
+
+    if (item.busy_cycles_dis == 0 && item.Htrans === 2'b11 &&
+        item.Hburst != 3'b000) begin
+      r08_busy_eligible++;
+      if (item.busy_cycles > 0)
+        r08_busy_selected++;
+      if (item.busy_cycles inside {[0:10]})
+        r08_busy_len[item.busy_cycles]++;
+    end
+  endfunction
+
+  function void report_stimulus();
+    $display("[R08_DATA] write_low=%0d write_high=%0d reads=%0d",
+             r08_wdata_low, r08_wdata_high, r08_reads);
+    $display("[R08_ADDR] slave0=%0d slave1=%0d slave2=%0d unmapped_low=%0d unmapped_high=%0d",
+             r08_slave0, r08_slave1, r08_slave2,
+             r08_unmapped_low, r08_unmapped_high);
+    $display("[R08_BURST] starts SINGLE=%0d INCR=%0d WRAP4=%0d INCR4=%0d WRAP8=%0d INCR8=%0d WRAP16=%0d INCR16=%0d",
+             r08_burst_starts[0], r08_burst_starts[1], r08_burst_starts[2],
+             r08_burst_starts[3], r08_burst_starts[4], r08_burst_starts[5],
+             r08_burst_starts[6], r08_burst_starts[7]);
+    $display("[R08_BUSY] eligible=%0d selected=%0d cycles_requested=%0d",
+             r08_busy_eligible, r08_busy_selected, requested_busy_cycles);
+    $display("[R08_BUSY_LEN] n0=%0d n1=%0d n2=%0d n3=%0d n4=%0d n5=%0d n6=%0d n7=%0d n8=%0d n9=%0d n10=%0d",
+             r08_busy_len[0], r08_busy_len[1], r08_busy_len[2],
+             r08_busy_len[3], r08_busy_len[4], r08_busy_len[5],
+             r08_busy_len[6], r08_busy_len[7], r08_busy_len[8],
+             r08_busy_len[9], r08_busy_len[10]);
+  endfunction
 
   // Helper task to push items to mailbox directly
   task send_item (ahb_trans_item tr_item);
@@ -35,6 +102,7 @@ class ahb_generator;
     // do not have an address/data lifecycle. This mailbox is unbounded.
     if (tr_item.Hresetn === 1'b1 &&
         (tr_item.Htrans === 2'b10 || tr_item.Htrans === 2'b11)) begin
+      count_stimulus(tr_item);
       expected_published++;
       expected_beat.seq_id = expected_published;
       expected_beat.addr   = tr_item.Haddr;
@@ -124,6 +192,7 @@ class ahb_generator;
     ahb_trans_item xtn;
     ahb_trans_item xtn_next;
     logic [31:0]   haddr;
+    logic [7:0]    planned_length;
     logic [2:0]    hburst = 3'd1; // 3'b001 = INCR
 
     // First beat: NONSEQ
@@ -138,6 +207,7 @@ class ahb_generator;
     }) else $fatal(1, "[AHB_GEN] Randomize failed at INCR first beat!");
 
     haddr = xtn.Haddr;
+    planned_length = xtn.length;
     $display("[AHB_GEN] INCR Beat 0 (NONSEQ):");
     xtn.print();
     send_item(xtn);
@@ -149,13 +219,14 @@ class ahb_generator;
     end
 
     // Subsequent beats: SEQ
-    for (int i = 0; i < xtn.length - 1; i++) begin 
+    for (int i = 0; i < planned_length - 1; i++) begin 
       xtn_next = new();
       assert(xtn_next.randomize() with {
         Htrans          == 2'b11; // SEQ
         Hburst          == hburst;
         Hwrite          == hwrite;
-        Haddr           == haddr + 4;
+        Haddr           == haddr + 32'd4;
+        length          == planned_length;
         error_injection == error;
         reset_dis       == rst_dis;
         busy_cycles_dis == busy_state_dis;
@@ -658,27 +729,12 @@ class ahb_generator;
   );
     ahb_trans_item xtn;
     logic [31:0]   addr_queue[$]; // Dynamic queue to track written addresses
-    int            busy_cycles;
+    // Keep the existing API, but SINGLE transfers cannot insert BUSY.
+    if (busy_state_dis == 1'b0)
+      $display("[R08_STIM] BUSY suppressed for back-to-back SINGLE sequence");
 
     // --- Phase 1: Back-to-Back WRITE transfers ---
     repeat (write_transaction_num) begin
-
-      // Insertion of random BUSY cycles if busy_state_dis == 0
-      if (busy_state_dis == 1'b0 && $urandom_range(0, 1)) begin
-        busy_cycles = $urandom_range(1, 3);
-        repeat (busy_cycles) begin
-          xtn = new();
-          assert(xtn.randomize() with {
-            Htrans          == 2'b01; // BUSY
-            Hburst          == 3'b000;
-            Hwrite          == 1'b1;
-            error_injection == 1'b0;
-            reset_dis       == rst_dis;
-            busy_cycles_dis == 1'b1;
-          });
-          send_item(xtn);
-        end
-      end
 
       // Actual WRITE beat
       xtn = new();
@@ -688,7 +744,7 @@ class ahb_generator;
         Hwrite          == 1'b1;   // WRITE
         error_injection == error;
         reset_dis       == rst_dis;
-        busy_cycles_dis == busy_state_dis;
+        busy_cycles_dis == 1'b1;
       }) else $fatal(1, "[AHB_GEN] Randomize failed (back-to-back write)");
 
       addr_queue.push_back(xtn.Haddr); // Store write address
@@ -718,23 +774,6 @@ class ahb_generator;
       logic [31:0] target_addr;
       bit          has_target_addr;
 
-      // Insertion of random BUSY cycles if busy_state_dis == 0
-      if (busy_state_dis == 1'b0 && $urandom_range(0, 1)) begin
-        busy_cycles = $urandom_range(1, 3);
-        repeat (busy_cycles) begin
-          xtn = new();
-          assert(xtn.randomize() with {
-            Htrans          == 2'b01; // BUSY
-            Hburst          == 3'b000;
-            Hwrite          == 1'b0;
-            error_injection == 1'b0;
-            reset_dis       == rst_dis;
-            busy_cycles_dis == 1'b1;
-          });
-          send_item(xtn);
-        end
-      end
-
       // Lấy địa chỉ ra biến tạm TRƯỚC khi gọi randomize()
       if (addr_queue.size() > 0) begin
         target_addr     = addr_queue.pop_front();
@@ -755,7 +794,7 @@ class ahb_generator;
 
         error_injection == error;
         reset_dis       == rst_dis;
-        busy_cycles_dis == busy_state_dis;
+        busy_cycles_dis == 1'b1;
       }) else $fatal(1, "[AHB_GEN] Randomize failed (back-to-back read)");
 
       $display("[AHB_GEN] Back-to-Back READ <- Addr: 0x%0h", xtn.Haddr);

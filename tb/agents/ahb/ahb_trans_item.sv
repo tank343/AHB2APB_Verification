@@ -47,37 +47,83 @@ class ahb_trans_item;
   
   constraint fixed_word_transfer { Hsize == 3'b010; }
   
+  // R08: length is the planned number of beats, not a new random
+  // remaining length at every SEQ beat. INCR is limited to 1..16 in this TB.
   constraint valid_length {
-  	length inside {[1:16]};
-    ((4 * length) + Haddr[9:0]) <= 1024;
-}
-  
-  constraint valid_haddr { Haddr[1:0] == 2'b00; }
-  
-  constraint c_haddr_range {
-    if (~error_injection) {
-      Haddr dist {
-        [32'h8000_0000 : 32'h83FF_FFFF] := 33, 
-        [32'h8400_0000 : 32'h87FF_FFFF] := 33, 
-        [32'h8800_0000 : 32'h8BFF_FFFF] := 34 
-      };
+    if (Htrans inside {2'b10, 2'b11}) {
+      if (Hburst == 3'b000)
+        length == 1;
+      else if (Hburst == 3'b001)
+        length inside {[1:16]};
+      else if (Hburst inside {3'b010, 3'b011})
+        length == 4;
+      else if (Hburst inside {3'b100, 3'b101})
+        length == 8;
+      else
+        length == 16;
+
+      // Check the WHOLE incrementing burst only at its first address.
+      // The last byte must stay in the same 1 KiB address window.
+      // WRAP4/8/16 have 16/32/64-byte aligned wrap windows, all of
+      // which divide 1 KiB; they need not start at the wrap base.
+      if (Htrans == 2'b10 &&
+          Hburst inside {3'b000, 3'b001, 3'b011, 3'b101, 3'b111})
+        (32'd4 * length + {22'd0, Haddr[9:0]}) <= 32'd1024;
     } else {
-      Haddr inside {[32'h8C00_0000 : 32'h8FFF_FFFF]}; 
+      length == 1;
     }
   }
-      
+
+  constraint valid_haddr { Haddr[1:0] == 2'b00; }
+
+  // A SINGLE has only its NONSEQ beat; it cannot include BUSY or SEQ.
+  constraint burst_phase_legal {
+    if (Htrans inside {2'b01, 2'b11})
+      Hburst != 3'b000;
+  }
+
+  // Range weights apply to the whole range, not each address.
+  // All boundaries are 1 KiB aligned; a legal burst stays in its region.
+  constraint c_haddr_range {
+    if (!error_injection) {
+      Haddr dist {
+        [32'h8000_0000 : 32'h83FF_FFFF] :/ 33,
+        [32'h8400_0000 : 32'h87FF_FFFF] :/ 33,
+        [32'h8800_0000 : 32'h8BFF_FFFF] :/ 34
+      };
+    } else {
+      Haddr dist {
+        [32'h0000_0000 : 32'h7FFF_FFFF] :/ 50,
+        [32'h8C00_0000 : 32'hFFFF_FFFF] :/ 50
+      };
+    }
+  }
+
+  // R08: total weight 50 per data class (unless an inline constraint
+  // deliberately restricts the data, as in back_to_back_transfer_seq_test).
   constraint hwdata_dist {
     Hwdata dist {
-      [32'h0000_0000 : 32'h0000_FFFF] := 50,
-      [32'h0001_0000 : 32'hFFFF_FFFF] := 50
+      [32'h0000_0000 : 32'h0000_FFFF] :/ 50,
+      [32'h0001_0000 : 32'hFFFF_FFFF] :/ 50
     };
   }
 
-  constraint busy_disable_const     {(busy_cycles_dis == 1)->(busy_cycles== 0); }
-  constraint busy_cycles_limit    	{ busy_cycles <= 10; }
-  constraint busy_cycles_at_nonseq  { (Htrans != 2'b11) -> (busy_cycles == 0); }
-  constraint busy_dist_const   {if (busy_cycles_dis == 0) 
-    								busy_cycles dist {0 := 95, [1:10] := 5}; }
+  constraint busy_disable_const {
+    if (busy_cycles_dis == 1 || Hresetn == 1'b0)
+      busy_cycles == 0;
+  }
+  constraint busy_cycles_limit { busy_cycles inside {[0:10]}; }
+  constraint busy_cycles_at_nonseq {
+    if (Htrans != 2'b11 || Hburst == 3'b000)
+      busy_cycles == 0;
+  }
+  // Explicit aggregate probability for eligible SEQ beats. Retain the
+  // old effective ~34.48% BUSY density (now 35%) to exercise BUSY coverage.
+  constraint busy_dist_const {
+    if (busy_cycles_dis == 0 && Hresetn == 1'b1 &&
+        Htrans == 2'b11 && Hburst != 3'b000)
+      busy_cycles dist {0 := 65, [1:10] :/ 35};
+  }
 
   constraint reset_disable_const    {(reset_dis == 1)  -> (Hresetn == 1); }
   constraint reset_dist_const       {if(reset_dis == 0)
