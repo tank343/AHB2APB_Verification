@@ -121,7 +121,7 @@ Use [VerificationSpecification_Detailed.xlsx](docs/VerificationSpecification_Det
 
 [R01 transaction diagnostics](docs/coverage_closure_r01.md): T01–T08 observed PASS in VCS; baseline diagnostic target complete.
 
-Current implementation step: [R02 immutable expected-item ledger](docs/coverage_closure_r02.md). The code is implemented; VCS compilation, eight-test regression and directed fault-injection validation are pending. R03–R05 remain open.
+[R02 immutable expected-item ledger](docs/coverage_closure_r02.md): **10/10 observed scenarios met their expected outcome** (8/8 positive regression PASS; 2/2 directed fault injections caught with the intended FAIL verdict). Owner-provided VCS logs, December 23–24, 2026: 1,516 address/control checks, 511 successful WRITE checks, 1,503 response checks, 13 tracked AHB reset aborts, and zero R02 mismatches in all positive runs. Both fault injections had 15/15 legacy scoreboard passes but exactly one independent R02 mismatch. See the linked report for caveats. Next step: R03 per-beat APB ownership; R04–R05 and wider coverage closure remain open.
 
 ## How to run
 
