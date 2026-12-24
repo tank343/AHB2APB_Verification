@@ -82,9 +82,9 @@ runs. See [regression baseline and improvement backlog](docs/regression_baseline
 for each test's counts, coverage, source provenance and caveats.
 
 The historical baseline is preserved in [commit `3e0fe40`](https://github.com/tank343/AHB2APB_Verification/commit/3e0fe40f074b48eb2d5438cfa44dbff897066c3d). The current development version is `main`; re-run the eight tests after each change.
-The three implicit-clock `$past` guards are retained to match the observed
-simulations; they produce known warnings. A separate explicit-clock fix
-exists in Git history and still needs VCS confirmation. These results are
+The three implicit-clock `$past` guards in the historical observed
+simulations produced known warnings. R07 replaces those guards in current
+HDL; VCS confirmation is pending. These results are
 not merged coverage or proof of complete protocol compliance.
 
 ## APB memory model (current main)
@@ -123,7 +123,7 @@ Use [VerificationSpecification_Detailed.xlsx](docs/VerificationSpecification_Det
 
 [R02 immutable expected-item ledger](docs/coverage_closure_r02.md): **10/10 observed scenarios met their expected outcome** (8/8 positive regression PASS; 2/2 directed fault injections caught with the intended FAIL verdict). Owner-provided VCS logs, December 23–24, 2026: 1,516 address/control checks, 511 successful WRITE checks, 1,503 response checks, 13 tracked AHB reset aborts, and zero R02 mismatches in all positive runs. Both fault injections had 15/15 legacy scoreboard passes but exactly one independent R02 mismatch. See the linked report for caveats. R03 per-beat APB ownership and R04–R05 remain open.
 
-Current coverage-first step: [R08 stimulus and constraint improvements](docs/coverage_closure_r08.md). **Observed 10/10 expected results on December 24, 2026**: 8/8 regular PASS and both R02 fault injections detected (expected FAIL). Positive runs: 1,574 accepted AHB beats, 1,566 checked completions, 1,455 APB accesses, 111 expected ERROR responses, eight reset aborts, 695 observed BUSY cycles and zero R02 mismatches. Per-test maximum functional coverage: SB_AHB 100%, SB_APB 100%, MON_AHB 100%, MON_RST 33.33%, MON_HREADY 95.83%; not merged coverage. Directed boundary and multi-seed constraint validation remain open. The R02 HDL baseline remains available at [`051f1da`](https://github.com/tank343/AHB2APB_Verification/commit/051f1da00c60a161245eaccd0d5819dbb88fbada). After R08, audit assertions (R07), functional bins (R09) and directed scenarios (R10), then complete the remaining checker work and merged coverage.
+Previous coverage-first step: [R08 stimulus and constraint improvements](docs/coverage_closure_r08.md). **Observed 10/10 expected results on December 24, 2026**: 8/8 regular PASS and both R02 fault injections detected (expected FAIL). Positive runs: 1,574 accepted AHB beats, 1,566 checked completions, 1,455 APB accesses, 111 expected ERROR responses, eight reset aborts, 695 observed BUSY cycles and zero R02 mismatches. Per-test maximum functional coverage: SB_AHB 100%, SB_APB 100%, MON_AHB 100%, MON_RST 33.33%, MON_HREADY 95.83%; not merged coverage. Directed boundary and multi-seed constraint validation remain open. The R02 HDL baseline remains available at [`051f1da`](https://github.com/tank343/AHB2APB_Verification/commit/051f1da00c60a161245eaccd0d5819dbb88fbada). Current step: [R07 assertion and assertion-coverage audit](docs/coverage_closure_r07.md), implemented in the bound assertion file only; VCS validation pending. The error timing checker is driven by each accepted unmapped beat instead of a rising HRESP edge. R09 functional bins and R10 directed scenarios follow, then remaining checker work and merged coverage.
 
 ## How to run
 
