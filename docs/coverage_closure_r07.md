@@ -1,6 +1,6 @@
 # R07 — Assertion and non-vacuous assertion-coverage audit
 
-**Status: implemented; Synopsys VCS regression pending.** Only `tb/assertions/ahb2apb_bridge_props.sv` changes in HDL. R08 observed baseline: [`fe5e8a9`](https://github.com/tank343/AHB2APB_Verification/commit/fe5e8a9804226aac8f609cf925b2840073a7f8ce), [regression evidence](coverage_closure_r08.md). No functional covergroup, stimulus, RTL, APB memory, ledger, interface, or test class changes. The checker still uses the existing `bind Bridge_Top ...` and TB hierarchy `top.in0.Hburst`; HBURST is not a DUT port. Scope: single-clock, word-aligned, single-outstanding non-posted bridge, APB2 fixed latency.
+**Status: implemented; eight of eight positive VCS regression runs observed PASS on December 28, 2026. Directed held-ERROR and assertion mutation validation remain open.** Only `tb/assertions/ahb2apb_bridge_props.sv` changes in HDL. R08 observed baseline: [`fe5e8a9`](https://github.com/tank343/AHB2APB_Verification/commit/fe5e8a9804226aac8f609cf925b2840073a7f8ce), [regression evidence](coverage_closure_r08.md). No functional covergroup, stimulus, RTL, APB memory, ledger, interface, or test class changes. The checker still uses the existing `bind Bridge_Top ...` and TB hierarchy `top.in0.Hburst`; HBURST is not a DUT port. Scope: single-clock, word-aligned, single-outstanding non-posted bridge, APB2 fixed latency.
 
 ## What changed and why
 
@@ -54,14 +54,84 @@ Other covers include cycle observations (wait stability, address alignment, APB 
 
 Replace **only** `ahb2apb_bridge_props.sv` with the complete updated file. Keep `-sverilog`, no `ASSERT_OFF`, no R02 fault defines for positive runs.
 
-1. T07 `-sverilog +define+TEST_NAME=error_injection_seq_test`. Existing R08 run: 70 accepted/completed, 21 ERROR, 49 APB, 13 low and 8 high invalid, old ERROR cover 4. With the same random stimulus and no error aborts, new accepted/first/two-cycle/completed covers should each be 21 and low/high 13/8. Expect nonzero consecutive cover (17 adjacent unmapped items in displayed stimulus; not an observed VCS cover count).
-2. T08 `-sverilog +define+TEST_NAME=mixed_seq_test`. R08: 693 accepted, 688 completed, 90 ERROR, 598 APB, five reset aborts, old ERROR cover 10. With same stimulus and no aborted unmapped beats, expect new accepted/first/two-cycle/completed covers each 90, ranges 38/52. Displayed stimulus had 80 adjacent unmapped items, to be confirmed through actual bus cover. Check the reset events, R02 ledger and all assertion messages.
+1. T07 `-sverilog +define+TEST_NAME=error_injection_seq_test`. Existing R08 run: 70 accepted/completed, 21 ERROR, 49 APB, 13 low and 8 high invalid, old ERROR cover 4. With the same random stimulus and no error aborts, new accepted/first/two-cycle/completed covers should each be 21 and low/high 13/8. Expect nonzero consecutive cover (17 adjacent unmapped items in displayed stimulus; prediction before R07 regression).
+2. T08 `-sverilog +define+TEST_NAME=mixed_seq_test`. R08: 693 accepted, 688 completed, 90 ERROR, 598 APB, five reset aborts, old ERROR cover 10. With same stimulus and no aborted unmapped beats, expect new accepted/first/two-cycle/completed covers each 90, ranges 38/52. Displayed stimulus had 80 adjacent unmapped items, prediction before R07 regression. Check the reset events, R02 ledger and all assertion messages.
 3. T01, T05, T06, T04, T02, T03 to recheck alternating directions, BUSY, reset and bursts. Then optionally repeat FI_ADDR/FI_WDATA as separate expected-fail cases. No changes to their expected mismatch semantics.
 
 If random seed differs, use the observed R01 ERROR count rather than hard-coding 21 or 90. R07 success needs compile and simulation PASS on all normal tests, no runtime assertion errors, no SVA-SVFDWEC warnings, and event cover reconciliation with actual completions. The unrelated Linux kernel warning is not targeted. Keep an eye on zero-match cases: T13 consecutive directed ERROR and T20 assertion mutation are still planned. Currently the Scoreboard's printed PASS does not incorporate SVA failures; R05 will introduce a unified verdict.
 
 ## Static checks and limitations
 
-30 named assertion properties and 29 explicit cover properties; unique labels, balanced delimiters/begin-end, all assertion declarations matched, no sampled-value function in disable iff. Independent Python check of the displayed prior R08 transaction items: 1293 SEQ context checks (address arithmetic, HBURST, direction and 1 KiB page) passed; this is not sampled bus validation. Independent abstract trace checks: single/three consecutive ERROR, held final, reset cancellation accept; missing first, orphan, prolonged first, APB active during ERROR are rejected. The three-consecutive trace gives 3 exact pair matches versus 1 HRESP-edge match. These are sanity models, not SystemVerilog simulation or SVA mutation results. VCS is not available in the editing environment. No new measured assertion or functional coverage is claimed before user-run logs.
+30 named assertion properties and 29 explicit cover properties; unique labels, balanced delimiters/begin-end, all assertion declarations matched, no sampled-value function in disable iff. Independent Python check of the displayed prior R08 transaction items: 1293 SEQ context checks (address arithmetic, HBURST, direction and 1 KiB page) passed; this is not sampled bus validation. Independent abstract trace checks: single/three consecutive ERROR, held final, reset cancellation accept; missing first, orphan, prolonged first, APB active during ERROR are rejected. The three-consecutive trace gives 3 exact pair matches versus 1 HRESP-edge match. These are sanity models, not SystemVerilog simulation or SVA mutation results. VCS is not available in the editing environment. Observed user-run evidence is recorded below.
 
 R07 does not implement full AMBA compliance, APB wait-state/error inputs, exact burst length/end rules, checker reset epoch/APB identity, watchdog or merged coverage. R09 follows to improve reset/HREADY and other functional bins; R10 adds directed tests; R03–R06 and R11–R12 remain required for final sign-off.
+
+## Observed regression — December 28, 2026
+
+Owner-provided EDA Playground VCS logs/excerpts associated with HDL revision [`e0259e1`](https://github.com/tank343/AHB2APB_Verification/commit/e0259e193a3dfc33e93966e753abbe19afc20d2d). The eight runs are identified by actual test scenario/class, not the older embedded TEST banner numbers in some classes. All eight report PASS, zero R02 mismatches and no runtime assertion failure or SVA-SVFDWEC warning in the supplied logs. Some excerpts start after the compile header, so absence of a warning in them is not independent proof about any omitted lines. Two supplied logs retain the unrelated Linux kernel warning. No local VCS execution, exact uploaded-source hashes, explicit seed records, or UCD database available.
+
+| Test | Class | Accepted | Completed | OKAY/APB | ERROR | Reset abort | BUSY | ERROR pair matches | Result |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| T01 | back_to_back_transfer_seq_test | 15 | 15 | 15 | 0 | 0 | 0 | 0 | PASS |
+| T02 | back_to_back_write_seq_test | 30 | 30 | 30 | 0 | 0 | 0 | 0 | PASS |
+| T03 | normal_burst_seq_test | 120 | 120 | 120 | 0 | 0 | 0 | 0 | PASS |
+| T04 | burst_seq_w_reset_test | 328 | 325 | 325 | 0 | 3 | 0 | 0 | PASS |
+| T05 | burst_seq_w_busy_in_read_trans | 198 | 198 | 198 | 0 | 0 | 358 | 0 | PASS |
+| T06 | burst_seq_w_busy_in_read_write_trans | 120 | 120 | 120 | 0 | 0 | 196 | 0 | PASS |
+| T07 | error_injection_seq_test | 70 | 70 | 49 | 21 | 0 | 0 | 21 | PASS |
+| T08 | mixed_seq_test | 693 | 688 | 598 | 90 | 5 | 141 | 90 | PASS |
+| **Total** | | **1574** | **1566** | **1455** | **111** | **8** | **695** | **111** | **8/8 PASS** |
+
+All counts match the previous R08 positive run. Every test reconciles acceptance/completion/abort, generator/driver/observed BUSY, AHB mapped/unmapped response, APB SETUP/ACCESS and R02 ledger. Across the regression, observed owned APB ACCESS = 1455, owned APB WRITE and drained WRITE completion = 549, mapped READ data available = 906, memory readbacks = 30 and zero reference failures. Error covers accepted/first/exact pair/completed each equal 111; low/high unmapped = 51/60. T07 exact pair match 21 (old 4), consecutive 17; T08 exact pair match 90 (old 10), consecutive 80. Thus 111/111 observed ERROR completions have the corresponding exact pair count, versus 14/111 in R08. No unmapped aborts in these runs. This is per-event reconciliation for the observed stimulus, not full protocol proof.
+
+### Observed cover-property matches (sum across eight positive runs)
+
+| Cover property | Match count |
+|---|---:|
+| `c_1_1_1_htrans_stable_wait` | 3018 |
+| `c_1_2_1_haddr_stable_wait` | 3018 |
+| `c_1_2_2_haddr_stable_busy` | 695 |
+| `c_1_2_3_haddr_word_aligned` | 4402 |
+| `c_1_2_4_haddr_burst_calc` | 1988 |
+| `c_1_2_5_burst_context` | 1988 |
+| `c_1_3_1_hwrite_stable_wait` | 3018 |
+| `c_1_3_2_hwrite_stable_busy` | 695 |
+| `c_1_3_4_hwrite_same_in_burst` | 1988 |
+| `c_1_3_5_hburst_stable_wait` | 3018 |
+| `c_1_4_1_hwdata_stable_wait` | 1716 |
+| `c_1_4_2_busy_overlaps_stalled_write` | 69 |
+| `c_1_6_consecutive_error` | 97 |
+| `c_1_6_error_accepted` | 111 |
+| `c_1_6_error_completed` | 111 |
+| `c_1_6_error_first` | 111 |
+| `c_1_6_error_last_stall` | 0 |
+| `c_1_6_error_unmapped_high` | 60 |
+| `c_1_6_error_unmapped_low` | 51 |
+| `c_1_6_two_cycle_error_resp` | 111 |
+| `c_2_1_apb_setup_to_access` | 1455 |
+| `c_2_2_apb_access_signals_stable` | 1455 |
+| `c_2_2a_apb_access_ends` | 1455 |
+| `c_2_3_2_paddr_word_aligned` | 2910 |
+| `c_2_6_1_pselx_corresponds_paddr` | 2910 |
+| `c_3_1_owned_apb_access` | 1455 |
+| `c_3_2_owned_apb_write` | 549 |
+| `c_3_3_read_data_available` | 906 |
+| `c_3_4_write_committed` | 549 |
+
+**28 of 29 cover properties have a nonzero match** in at least one observed run (28/29 = 96.55% event-label hit ratio, not VCS assertion pass percentage, merged functional coverage, or proof that all assertion failure paths are detected). Only `c_1_6_error_last_stall` is unhit. HREADYIN stays high in the current driver, so a held final ERROR cannot be exercised by repeating the same random stimulus; add a deliberate HREADYIN-low scenario/driver support in the directed-test phase (T13 or T12 as appropriate). R07 negative SVA mutation validation remains planned T20; R02 FI_ADDR/FI_WDATA not rerun on R07.
+
+### Functional coverage (unchanged legacy definitions)
+
+| Test | SB_AHB | SB_APB | MON_AHB | MON_AHB_RST | MON_AHB_HREADY |
+|---|---:|---:|---:|---:|---:|
+| T01 | 80.00% | 91.67% | 45.45% | 16.67% | 66.67% |
+| T02 | 90.00% | 100.00% | 45.45% | 16.67% | 66.67% |
+| T03 | 100.00% | 97.22% | 68.18% | 25.00% | 83.33% |
+| T04 | 100.00% | 100.00% | 68.18% | 25.00% | 83.33% |
+| T05 | 70.00% | 66.67% | 96.97% | 33.33% | 95.83% |
+| T06 | 100.00% | 97.22% | 96.97% | 33.33% | 95.83% |
+| T07 | 100.00% | 97.22% | 68.18% | 25.00% | 83.33% |
+| T08 | 100.00% | 100.00% | 100.00% | 33.33% | 95.83% |
+| **Per-test maximum** | **100.00%** | **100.00%** | **100.00%** | **33.33%** | **95.83%** |
+
+No change from R08, as expected for an assertion-only patch. R09 needs phase-correct reset and ready coverage plus per-bin gap analysis; results are not merged. Retain the R08/R07 baseline for comparison. The R07 positive regression checkpoint is complete; directed and mutation coverage closure and R03–R06/R10–R12 remain pending.
